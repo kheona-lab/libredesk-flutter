@@ -7,7 +7,11 @@
     ".": {
       "package-name": "libredesk_flutter",
       "changelog-path": "CHANGELOG.md",
-      "extra-files": ["lib/src/api/libredesk_client.dart"]
+      "extra-files": [
+        "lib/src/api/libredesk_client.dart"
+      ],
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true
     }
   }
 }
