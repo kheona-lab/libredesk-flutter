@@ -105,6 +105,28 @@ void main() {
       expect(controller.messages(uuid), isEmpty);
     });
 
+    test(
+      'the messenger opened during the sign-in asks for no other token',
+      () async {
+        var asked = 0;
+        final answer = Completer<String>();
+        controller.setUserJwtProvider(() {
+          asked++;
+          return answer.future;
+        });
+        final login = controller.loginIdentifiedUser();
+        final opening = controller.refresh();
+        await settle();
+        answer.complete('jwt-1');
+        await Future.wait([login, opening]);
+        expect(asked, 1);
+        expect(
+          server.paths.where((path) => path.endsWith('/auth/exchange')),
+          hasLength(1),
+        );
+      },
+    );
+
     test('a logout drops the answers still on their way', () async {
       final uuid = '${server.addConversation()['uuid']}';
       await signIn();

@@ -68,6 +68,7 @@ class LibredeskController extends ChangeNotifier {
   LibredeskUserJwtProvider? _jwtProvider;
   String? _visitorToken;
   Future<String>? _renewing;
+  Future<String?>? _providing;
   String? _visible;
   bool _foreground = true;
   bool _messengerOpen = false;
@@ -211,6 +212,7 @@ class LibredeskController extends ChangeNotifier {
     _session = null;
     _visitorToken = null;
     _renewing = null;
+    _providing = null;
     _conversations = const [];
     _threads.clear();
     for (final timer in _typing.values) {
@@ -578,7 +580,21 @@ class LibredeskController extends ChangeNotifier {
     return session.token;
   }
 
-  Future<String?> _provideJwt() async {
+  /// A fresh user token from the app. Concurrent callers share one request.
+  Future<String?> _provideJwt() {
+    final running = _providing;
+    if (running != null) return running;
+    final request = _askForJwt();
+    _providing = request;
+    void done() {
+      if (identical(_providing, request)) _providing = null;
+    }
+
+    unawaited(request.then((_) => done(), onError: (_) => done()));
+    return request;
+  }
+
+  Future<String?> _askForJwt() async {
     final provider = _jwtProvider;
     if (provider == null) return null;
     try {
