@@ -1,0 +1,331 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:libredesk_flutter/libredesk_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_libredesk.dart';
+
+void main() {
+  late FakeLibredesk server;
+  late GlobalKey<NavigatorState> navigator;
+  late List<Uri> opened;
+  final libredesk = Libredesk.instance;
+
+  setUp(() {
+    server = FakeLibredesk();
+    navigator = GlobalKey();
+    opened = [];
+  });
+
+  Future<void> start(
+    WidgetTester tester, {
+    bool signIn = true,
+    LibredeskTheme theme = const LibredeskTheme(),
+    LibredeskStrings Function(Locale)? strings,
+    Size size = const Size(400, 800),
+  }) async {
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await libredesk.initialize(
+      'https://support.example.com',
+      inboxId: FakeLibredesk.inbox,
+      navigatorKey: navigator,
+      httpClient: server.httpClient,
+      connector: server.connect,
+      options: LibredeskOptions(
+        theme: theme,
+        strings: strings,
+        onOpenUrl: opened.add,
+        pickFile: (_) => LibredeskFile(name: 'proof.pdf', bytes: Uint8List(3)),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(
+          body: Text('The app'),
+          floatingActionButton: LibredeskLauncher(),
+        ),
+      ),
+    );
+    if (signIn) {
+      await libredesk.setUserJwt('jwt-1');
+      await libredesk.loginIdentifiedUser();
+    }
+  }
+
+  // Live connections hold timers a test must not leave behind.
+  Future<void> finish(WidgetTester tester) async {
+    await libredesk.logout();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('writes a first message', (tester) async {
+    await start(tester);
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(find.text('No conversations yet'), findsOneWidget);
+    expect(find.text('Hello'), findsOneWidget); // the inbox's greeting
+    await tester.tap(find.text('New message'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Where is my card?');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(find.text('Where is my card?'), findsOneWidget);
+    expect(server.conversations, hasLength(1));
+    // A file can be sent now that the conversation exists.
+    await tester.tap(find.byTooltip('Attach a file'));
+    await tester.pumpAndSettle();
+    expect(find.text('proof.pdf (2 KB)'), findsOneWidget);
+    await tester.tap(find.text('proof.pdf (2 KB)'));
+    expect(
+      '${opened.single}',
+      'https://support.example.com/uploads/file-1?sig=abc',
+    );
+    await finish(tester);
+  });
+
+  testWidgets('shows an agent’s formatted reply, live', (tester) async {
+    final uuid = '${server.addConversation(subject: 'My card')['uuid']}';
+    server.addMessage(uuid, 'Where is it?');
+    await start(tester);
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    server.sockets.last.push(
+      'new_message',
+      server.agentMessage(
+        uuid,
+        '<p>On its <b>way</b>.</p><ul><li>Track it</li></ul>'
+        '<script>alert(1)</script>'
+        '<p><a href="javascript:alert(1)">bad</a></p>',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('On its way.', findRichText: true), findsOneWidget);
+    expect(find.text('Track it', findRichText: true), findsOneWidget);
+    expect(find.text('Ada'), findsOneWidget);
+    expect(find.textContaining('alert', findRichText: true), findsNothing);
+    await tester.tap(find.text('bad', findRichText: true));
+    expect(opened, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('opens links, and only web links', (tester) async {
+    final uuid = '${server.addConversation()['uuid']}';
+    server
+      ..addMessage(uuid, 'See https://a.example/x.', author: 'contact')
+      ..addMessage(
+        uuid,
+        '<a href="https://b.example">Help</a>',
+        author: 'agent',
+        type: 'html',
+      );
+    await start(tester);
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    await tester.tapOnText(find.textRange.ofSubstring('https://a.example/x'));
+    await tester.tapOnText(find.textRange.ofSubstring('Help'));
+    expect(opened.map((uri) => '$uri'), [
+      'https://a.example/x',
+      'https://b.example',
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('a failed message says so and goes again', (tester) async {
+    final uuid = '${server.addConversation()['uuid']}';
+    await start(tester);
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    server.failures['/message'] = 500;
+    await tester.enterText(find.byType(TextField), 'Hi');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+    server.failures.clear();
+    await tester.tap(find.text('Not sent. Tap to try again.'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not sent. Tap to try again.'), findsNothing);
+    expect(server.messages[uuid], hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('a closed conversation takes no reply', (tester) async {
+    server.settings['users'] = FakeLibredesk.audience(closed: true);
+    final uuid = '${server.addConversation(status: 'Closed')['uuid']}';
+    await start(tester);
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('This conversation is closed.'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('offline, offers to try again', (tester) async {
+    await start(tester);
+    server.offline = true;
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No connection'), findsOneWidget);
+    server.offline = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('No conversations yet'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('back goes to the list, then out', (tester) async {
+    final uuid = '${server.addConversation(subject: 'My card')['uuid']}';
+    await start(tester);
+    var hidden = 0;
+    final subscription = libredesk.getWindowDidHideStream().listen(
+      (_) => hidden++,
+    );
+    addTearDown(subscription.cancel);
+    await libredesk.handlePush({Libredesk.pushConversationKey: uuid});
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await navigator.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('My card'), findsOneWidget);
+    await navigator.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('The app'), findsOneWidget);
+    expect(hidden, 1);
+    await finish(tester);
+  });
+
+  testWidgets('a push for the open conversation keeps the draft', (
+    tester,
+  ) async {
+    final uuid = '${server.addConversation()['uuid']}';
+    final other = '${server.addConversation(subject: 'Other')['uuid']}';
+    await start(tester);
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Half a sent');
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    expect(find.text('Half a sent'), findsOneWidget);
+    await libredesk.displayConversation(other);
+    await tester.pumpAndSettle();
+    expect(find.text('Half a sent'), findsNothing);
+    expect(find.text('Other'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('the composer starts from the given message', (tester) async {
+    await start(tester);
+    await libredesk.displayMessageComposer('My application was refused');
+    await tester.pumpAndSettle();
+    expect(find.text('My application was refused'), findsOneWidget);
+    expect(server.conversations, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('signed out, the messenger closes and says so', (tester) async {
+    await start(tester);
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    await libredesk.logout();
+    await tester.pumpAndSettle();
+    expect(find.text('The app'), findsOneWidget);
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(find.text('Chat is not available.'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('the launcher shows what is unread', (tester) async {
+    server.addConversation(unread: 2);
+    await start(tester);
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget);
+    await tester.tap(find.byType(LibredeskLauncher));
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a wide window gets a panel, not the whole screen', (
+    tester,
+  ) async {
+    await start(tester, size: const Size(1200, 900));
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(LibredeskMessenger)).width, 460);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibredeskMessenger), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('the app draws its own frame, button and words', (tester) async {
+    await start(
+      tester,
+      strings: (_) => LibredeskStrings.fr,
+      theme: LibredeskTheme(
+        scaffold: (_, page) => Material(
+          child: Column(
+            children: [
+              Text('Frame ${page.title}'),
+              Expanded(child: page.child),
+            ],
+          ),
+        ),
+        primaryButton: (_, button) => TextButton(
+          onPressed: button.onPressed,
+          child: Text('* ${button.label}'),
+        ),
+      ),
+    );
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(find.text('Frame Support'), findsOneWidget);
+    await tester.tap(find.text('* Nouveau message'));
+    await tester.pumpAndSettle();
+    expect(find.text('Frame Nouveau message'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('large text on a small phone overflows nowhere', (tester) async {
+    final uuid =
+        '${server.addConversation(unread: 3, subject: 'A long subject that does not fit')['uuid']}';
+    server
+      ..addMessage(uuid, 'word ' * 80)
+      ..addMessage(
+        uuid,
+        '<ol><li>${'item ' * 30}</li></ol>',
+        author: 'agent',
+        type: 'html',
+      );
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await start(tester, size: const Size(320, 568));
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    await libredesk.displayConversation(uuid);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await finish(tester);
+  });
+
+  test('tells its pushes from the others', () {
+    expect(libredesk.isLibredeskPush({'type': 'card'}), isFalse);
+    expect(libredesk.isLibredeskPush({'libredesk_conversation': ''}), isFalse);
+    expect(libredesk.isLibredeskPush({'libredesk_conversation': 'x'}), isTrue);
+  });
+
+  test('refuses an address that is not one', () async {
+    await expectLater(
+      libredesk.initialize('support.example.com', inboxId: 'x'),
+      throwsArgumentError,
+    );
+  });
+}

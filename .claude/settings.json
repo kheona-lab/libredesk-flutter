@@ -1,0 +1,50 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/skills/kheona/enforce.sh\" rules",
+            "timeout": 15,
+            "suppressOutput": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_response.filePath // .tool_input.file_path' | { read -r f; \"$HOME/.claude/skills/kheona/enforce.sh\" fast \"$f\"; }",
+            "timeout": 20,
+            "suppressOutput": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit*)",
+            "command": "\"$HOME/.claude/skills/kheona/enforce.sh\" gate",
+            "timeout": 180,
+            "statusMessage": "Kheona gate (lint/format/typecheck)…"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git push*)",
+            "command": "\"$HOME/.claude/skills/kheona/enforce.sh\" full",
+            "timeout": 600,
+            "statusMessage": "Kheona full gate (tests + coverage)…"
+          }
+        ]
+      }
+    ]
+  }
+}

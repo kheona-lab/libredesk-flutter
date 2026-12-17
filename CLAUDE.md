@@ -1,0 +1,51 @@
+# libredesk-flutter
+
+Community Flutter SDK for Libredesk live chat. Current state only. Human entry point: [README.md](README.md).
+
+## Rules
+
+- **Never name an app, a company, a host or a person that uses it**, anywhere: code, tests, docs, commits, PRs. Use
+  `support.example.com`.
+- **Never copy from Libredesk's sources** (AGPL-3.0; this repository is MIT). Work from its documented Widget API and from
+  what a server answers.
+- **No native code and no plugin that adds a permission.** A file picker, secure storage and push stay the app's, through
+  `LibredeskOptions.pickFile`, `LibredeskSessionStore` and `handlePush`.
+- **Intercom's Flutter SDK is the model** for names and behaviour of `Libredesk.instance`. Depart from it only where
+  Libredesk works differently, and say so in the README's table.
+- Never log a user token or a session token.
+- Every colour, text style and icon of `lib/src/ui` comes from `ResolvedLibredeskTheme`; every text from `LibredeskStrings`.
+- Tests: `flutter test`. Flutter has no coverage target. After a change in `lib/src/api` or `lib/src/core`, run
+  `live/live_test.dart` too, against a test server.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `lib/src/libredesk.dart` | `Libredesk.instance`, the Intercom-style interface |
+| `lib/src/api/` | One method per HTTP route (`LibredeskClient`), live updates (`LibredeskRealtime`), models, errors |
+| `lib/src/core/` | `LibredeskController`: session, conversations, unread count; no widget |
+| `lib/src/ui/` | The messenger, its theme and its words |
+| `test/fake_libredesk.dart` | A Libredesk in memory, answering as 2.10 does |
+| `live/` | The same SDK against a real server, by hand |
+| `example/` | An app |
+
+## Behaviour worth knowing (Libredesk 2.10)
+
+- The server drops a WebSocket silent for 20 s: ping every 8 s.
+- `auth/exchange` returns the customer's existing session when there is one: two devices share a token, so a sign-out
+  never ends it on the server.
+- A live `new_message` may carry files without an address: the conversation is read again.
+- An upload's answer has no file address either.
+- `conversations` is `null`, not `[]`, when empty.
+- A message's limit (10 000) is in bytes.
+- No CORS headers on the chat API: README, "On the web".
+- The session is checked by epoch (`_epoch`): an answer for the previous customer is dropped.
+
+## Releases
+
+release-please: one `vX.Y.Z` tag per release. Not on pub.dev yet.
+`libredeskSdkVersion` (`lib/src/api/libredesk_client.dart`) is moved by release-please.
+
+## Open items
+
+- Help center (`/widget/chat/help`), satisfaction surveys, pre-chat forms: not built.

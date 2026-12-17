@@ -1,0 +1,667 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../api/libredesk_client.dart';
+import '../api/libredesk_exception.dart';
+import '../api/libredesk_realtime.dart';
+import '../api/models.dart';
+import 'session_store.dart';
+
+/// Gives a fresh user token (a JWT signed by your server), or null when it
+/// cannot.
+typedef LibredeskUserJwtProvider = FutureOr<String?> Function();
+
+/// Who is using the messenger.
+enum LibredeskIdentity {
+  /// Nobody: the messenger has nothing to show.
+  none,
+
+  /// Someone your server has not identified.
+  visitor,
+
+  /// A customer identified by a user token.
+  user,
+}
+
+/// The messenger's state and everything it can do, without any widget.
+///
+/// The built-in screens use nothing else, so an app can draw its own.
+class LibredeskController extends ChangeNotifier {
+  /// Creates a controller for one inbox.
+  LibredeskController({
+    required this.client,
+    LibredeskSessionStore? sessionStore,
+    LibredeskConnector? connector,
+  }) : _store = sessionStore ?? LibredeskMemorySessionStore() {
+    _realtime = LibredeskRealtime(
+      url: client.realtimeUrl,
+      inboxId: client.inboxId,
+      connector: connector,
+      token: _realtimeToken,
+    );
+    _subscription = _realtime.events.listen(_onEvent);
+  }
+
+  /// The longest message the server accepts, in UTF-8 bytes.
+  static const maxMessageBytes = 10000;
+
+  /// How long a typing notice stays without news.
+  static const typingTimeout = Duration(seconds: 10);
+
+  /// The HTTP API.
+  final LibredeskClient client;
+
+  final LibredeskSessionStore _store;
+  late final LibredeskRealtime _realtime;
+  late final StreamSubscription<LibredeskEvent> _subscription;
+  final _unread = StreamController<int>.broadcast();
+
+  LibredeskIdentity _identity = LibredeskIdentity.none;
+  LibredeskSession? _session;
+  LibredeskSettings? _settings;
+  List<LibredeskConversation> _conversations = const [];
+  final _threads = <String, List<LibredeskMessage>>{};
+  final _typing = <String, Timer>{};
+  String? _jwt;
+  LibredeskUserJwtProvider? _jwtProvider;
+  String? _visitorToken;
+  Future<String>? _renewing;
+  String? _visible;
+  bool _foreground = true;
+  bool _messengerOpen = false;
+  bool _disposed = false;
+  int _lastUnread = 0;
+  int _localIds = 0;
+  // Changes at each login and logout: an answer for the previous customer is
+  // dropped, never shown to the next one.
+  int _epoch = 0;
+
+  /// Who is using the messenger.
+  LibredeskIdentity get identity => _identity;
+
+  /// The signed-in customer. A visitor has none before their first message.
+  LibredeskUser? get user => _session?.user;
+
+  /// The inbox's settings, once read.
+  LibredeskSettings? get settings => _settings;
+
+  /// The customer's conversations, most recent first.
+  List<LibredeskConversation> get conversations => _conversations;
+
+  /// How many conversations have something unread.
+  int get unreadConversationCount =>
+      _conversations.where((item) => item.unreadCount > 0).length;
+
+  /// [unreadConversationCount], each time it changes.
+  Stream<int> get unreadStream => _unread.stream;
+
+  /// A conversation of the list, by its id.
+  LibredeskConversation? conversation(String uuid) =>
+      _conversations.where((item) => item.uuid == uuid).firstOrNull;
+
+  /// A conversation's messages, oldest first; null before [openConversation].
+  List<LibredeskMessage>? messages(String uuid) => _threads[uuid];
+
+  /// Whether an agent is typing.
+  bool isAgentTyping(String uuid) => _typing.containsKey(uuid);
+
+  /// Whether live updates are coming in.
+  bool get isLive => _realtime.isConnected;
+
+  /// The inbox's rules for the current customer.
+  LibredeskAudience get audience {
+    final settings = _settings ?? const LibredeskSettings();
+    return _identity == LibredeskIdentity.user
+        ? settings.users
+        : settings.visitors;
+  }
+
+  /// Whether a new conversation can be started now.
+  bool get canStartConversation =>
+      _identity != LibredeskIdentity.none &&
+      audience.canStartConversation &&
+      !(audience.singleConversation && _conversations.isNotEmpty);
+
+  /// Whether [uuid] still takes messages.
+  bool canReply(String uuid) =>
+      audience.canReplyToClosed || !(conversation(uuid)?.isClosed ?? false);
+
+  // ---------------------------------------------------------------- identity
+
+  /// Sets the user token for the next login or renewal.
+  void setUserJwt(String jwt) => _jwt = jwt;
+
+  /// Sets where fresh user tokens come from. Null: nowhere.
+  void setUserJwtProvider(LibredeskUserJwtProvider? provider) =>
+      _jwtProvider = provider;
+
+  /// Signs in the customer named by the user token, and reads their
+  /// conversations.
+  ///
+  /// Throws when it fails. Offline, the customer stays signed in here and the
+  /// next opening of the messenger finishes the job; a refused token does not.
+  Future<void> loginIdentifiedUser() async {
+    final visitorToken = _identity == LibredeskIdentity.visitor
+        ? _session?.token
+        : null;
+    _reset();
+    final epoch = _epoch;
+    try {
+      _identity = LibredeskIdentity.user;
+      final jwt = _jwt ?? await _provideJwt();
+      _ensure(epoch);
+      if (jwt == null) {
+        throw const LibredeskException(
+          LibredeskErrorKind.unauthorized,
+          message: 'No user token: call setUserJwt or setUserJwtProvider',
+        );
+      }
+      _jwt = jwt;
+      // Through the renewal path: a token that has expired is replaced.
+      _visitorToken = visitorToken;
+      await _renew(preferCurrentJwt: true);
+      _ensure(epoch);
+      await refresh();
+      if (visitorToken != null) await _store.delete();
+    } on LibredeskException catch (error) {
+      if (epoch == _epoch && error.kind == LibredeskErrorKind.unauthorized) {
+        _reset();
+      }
+      rethrow;
+    }
+  }
+
+  /// Starts as a visitor: the server knows them from their first message on.
+  Future<void> loginUnidentifiedUser() async {
+    _reset();
+    final epoch = _epoch;
+    _identity = LibredeskIdentity.visitor;
+    final saved = await _store.read();
+    if (epoch != _epoch) return;
+    if (saved != null) {
+      _session = LibredeskSession(
+        token: saved,
+        user: const LibredeskUser(id: 0, isVisitor: true),
+      );
+    }
+    try {
+      await refresh();
+    } on LibredeskException catch (error) {
+      // The saved session had expired: they start over, with nothing to say.
+      final expired =
+          error.kind == LibredeskErrorKind.unauthorized && saved != null;
+      if (!expired) rethrow;
+      await refresh();
+    }
+  }
+
+  /// Forgets the customer, their conversations and their tokens.
+  Future<void> logout() async {
+    _jwt = null;
+    _reset();
+    await _store.delete();
+  }
+
+  void _reset() {
+    _epoch++;
+    _identity = LibredeskIdentity.none;
+    _visible = null;
+    _session = null;
+    _visitorToken = null;
+    _renewing = null;
+    _conversations = const [];
+    _threads.clear();
+    for (final timer in _typing.values) {
+      timer.cancel();
+    }
+    _typing.clear();
+    _realtime.stop();
+    _changed();
+  }
+
+  // ------------------------------------------------------------ conversations
+
+  /// Reads the conversations again, and the inbox's settings unless
+  /// [settings] is false.
+  Future<void> refresh({bool settings = true}) async {
+    if (_identity == LibredeskIdentity.none) return;
+    final epoch = _epoch;
+    if (settings || _settings == null) {
+      final fresh = await client.settings();
+      if (epoch != _epoch) return;
+      _settings = fresh;
+      _changed();
+    }
+    // A visitor has no session, so no conversation, before their first message.
+    if (_session == null && _identity == LibredeskIdentity.visitor) return;
+    final fresh = await _authorized(
+      (token) => client.conversations(token, visitorToken: _visitorToken),
+    );
+    if (epoch != _epoch) return;
+    _visitorToken = null;
+    _conversations = fresh;
+    _changed();
+  }
+
+  /// Reads a conversation's messages.
+  Future<void> openConversation(String uuid) async {
+    final epoch = _epoch;
+    final thread = await _authorized(
+      (token) => client.conversation(token, uuid),
+    );
+    if (epoch != _epoch) return;
+    // Keep what the answer cannot have: messages on their way, and the ones
+    // that arrived live while it was being read.
+    final fetched = {for (final message in thread.messages) message.uuid};
+    final newest = thread.messages.lastOrNull?.createdAt;
+    final extra = (_threads[uuid] ?? const <LibredeskMessage>[]).where(
+      (message) =>
+          !fetched.contains(message.uuid) &&
+          (message.delivery != LibredeskDelivery.sent ||
+              newest == null ||
+              message.createdAt.isAfter(newest)),
+    );
+    _threads[uuid] = [...thread.messages, ...extra];
+    _putConversation(thread.conversation);
+    _changed();
+    if (_visible == uuid) await markSeen(uuid);
+  }
+
+  /// Says that [uuid] is on screen, so its messages count as seen.
+  void enterConversation(String uuid) {
+    _visible = uuid;
+    if ((conversation(uuid)?.unreadCount ?? 0) > 0) unawaited(markSeen(uuid));
+  }
+
+  /// Says that [uuid] left the screen. Nothing changes when another
+  /// conversation has taken its place already.
+  void leaveConversation(String uuid) {
+    if (_visible == uuid) _visible = null;
+  }
+
+  /// Marks the conversation as seen. A failure is retried at the next one.
+  Future<void> markSeen(String uuid) async {
+    final epoch = _epoch;
+    try {
+      await _authorized((token) => client.markSeen(token, uuid));
+    } on LibredeskException {
+      return;
+    }
+    final current = conversation(uuid);
+    if (epoch != _epoch || current == null || current.unreadCount == 0) return;
+    _putConversation(current.copyWith(unreadCount: 0));
+    _changed();
+  }
+
+  /// Starts a conversation with [text] and returns its id.
+  Future<String> startConversation(String text) async {
+    final epoch = _epoch;
+    final (LibredeskThread, LibredeskSession?) result;
+    if (_session == null && _identity == LibredeskIdentity.visitor) {
+      result = await client.startConversation(null, text);
+    } else {
+      result = await _authorized(
+        (token) => client.startConversation(token, text),
+      );
+    }
+    final (thread, session) = result;
+    _ensure(epoch);
+    if (session != null) {
+      _session = session;
+      await _store.write(session.token);
+      _ensure(epoch);
+    }
+    final uuid = thread.conversation.uuid;
+    _threads[uuid] = thread.messages;
+    _putConversation(thread.conversation);
+    _changed();
+    return uuid;
+  }
+
+  /// Sends [text]. It shows at once; a failure leaves it there as
+  /// [LibredeskDelivery.failed], for [retry].
+  Future<void> sendMessage(String uuid, String text) {
+    final draft = LibredeskMessage(
+      uuid: 'local-${_localIds++}',
+      conversationUuid: uuid,
+      createdAt: DateTime.now(),
+      content: text,
+      author: const LibredeskAuthor(type: 'contact'),
+      delivery: LibredeskDelivery.sending,
+    );
+    _threads[uuid] = [...?_threads[uuid], draft];
+    _changed();
+    return _deliver(draft);
+  }
+
+  /// Sends a failed message again.
+  Future<void> retry(LibredeskMessage message) {
+    if (message.delivery != LibredeskDelivery.failed) return Future.value();
+    final again = message.withDelivery(LibredeskDelivery.sending);
+    _replace(message.conversationUuid, message.uuid, again);
+    return _deliver(again);
+  }
+
+  Future<void> _deliver(LibredeskMessage draft) async {
+    final epoch = _epoch;
+    final uuid = draft.conversationUuid;
+    try {
+      final sent = await _authorized(
+        (token) => client.sendMessage(token, uuid, draft.content),
+      );
+      if (epoch != _epoch) return;
+      _replace(uuid, draft.uuid, sent);
+      _noteLastMessage(sent);
+      _changed();
+    } on LibredeskException {
+      if (epoch == _epoch) {
+        _replace(
+          uuid,
+          draft.uuid,
+          draft.withDelivery(LibredeskDelivery.failed),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Sends a file to an existing conversation.
+  Future<void> sendFile(String uuid, LibredeskFile file) async {
+    final epoch = _epoch;
+    await _authorized((token) => client.sendFile(token, uuid, file));
+    // The answer has no address for the file; the conversation does.
+    if (epoch == _epoch) await openConversation(uuid);
+  }
+
+  /// Tells agents whether the customer is typing.
+  void setTyping(String uuid, {required bool isTyping}) =>
+      _realtime.sendTyping(uuid, isTyping: isTyping);
+
+  /// Whether [text] is longer than the server accepts.
+  static bool isTooLong(String text) =>
+      utf8.encode(text).length > maxMessageBytes;
+
+  // ------------------------------------------------------------- live updates
+
+  /// Tells the controller whether the app is in front. Live updates stop in
+  /// the background, which also lets Libredesk email unread replies.
+  void setForeground(bool foreground) {
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    _updateRealtime();
+    if (foreground) unawaited(_refreshQuietly());
+  }
+
+  /// Tells the controller whether the messenger is on screen.
+  void setMessengerOpen(bool open) {
+    _messengerOpen = open;
+    _updateRealtime();
+  }
+
+  /// Connected only while it can matter: someone is signed in, the app is in
+  /// front, and there is a conversation or an open messenger.
+  void _updateRealtime() {
+    final wanted =
+        !_disposed &&
+        _foreground &&
+        _session != null &&
+        (_messengerOpen || _conversations.isNotEmpty);
+    wanted ? _realtime.start() : _realtime.stop();
+  }
+
+  Future<String?> _realtimeToken({required bool renew}) async {
+    if (!renew) return _session?.token;
+    try {
+      return await _renew();
+    } on LibredeskException catch (error) {
+      // Refused: no session to come back with. Anything else is tried again.
+      if (error.kind == LibredeskErrorKind.unauthorized) return null;
+      rethrow;
+    }
+  }
+
+  void _onEvent(LibredeskEvent event) {
+    switch (event) {
+      case LibredeskConnected():
+        unawaited(_refreshQuietly());
+      case LibredeskMessageReceived(:final message):
+        _onMessage(message);
+      case LibredeskTyping(:final conversationUuid, :final isTyping):
+        _typing.remove(conversationUuid)?.cancel();
+        if (isTyping) {
+          _typing[conversationUuid] = Timer(typingTimeout, () {
+            _typing.remove(conversationUuid);
+            _changed();
+          });
+        }
+        _changed();
+      case LibredeskConversationChanged(
+        :final conversationUuid,
+        :final changes,
+      ):
+        final current = conversation(conversationUuid);
+        if (current == null) {
+          unawaited(_refreshQuietly());
+        } else {
+          _putConversation(current.merge(changes));
+          _changed();
+        }
+    }
+  }
+
+  void _onMessage(LibredeskMessage message) {
+    final uuid = message.conversationUuid;
+    final current = conversation(uuid);
+    if (current == null) {
+      unawaited(_refreshQuietly());
+      return;
+    }
+    final thread = _threads[uuid];
+    final known = thread?.any((item) => item.uuid == message.uuid) ?? false;
+    if (thread != null && !known) _threads[uuid] = [...thread, message];
+    if (!message.author.isCustomer) _typing.remove(uuid)?.cancel();
+    _noteLastMessage(message);
+    final seen = _visible == uuid && _foreground;
+    if (!known && !message.author.isCustomer && !seen) {
+      _putConversation(
+        conversation(uuid)!.copyWith(unreadCount: current.unreadCount + 1),
+      );
+    }
+    _changed();
+    if (thread != null && message.attachments.any((file) => file.url.isEmpty)) {
+      unawaited(_quietly(() => openConversation(uuid)));
+    } else if (seen && !message.author.isCustomer) {
+      unawaited(markSeen(uuid));
+    }
+  }
+
+  Future<void> _refreshQuietly() => _quietly(() async {
+    await refresh(settings: false);
+    final visible = _visible;
+    // Other threads are read again when they are opened.
+    _threads.removeWhere(
+      (uuid, messages) =>
+          uuid != visible &&
+          messages.every((item) => item.delivery == LibredeskDelivery.sent),
+    );
+    if (visible != null) await openConversation(visible);
+  });
+
+  /// Background work: the next event or the next opening tries again.
+  static Future<void> _quietly(Future<void> Function() work) async {
+    try {
+      await work();
+    } on LibredeskException {
+      return;
+    }
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  /// Runs [call] with the session token, once more after a renewal when the
+  /// server refuses it.
+  Future<T> _authorized<T>(Future<T> Function(String token) call) async {
+    final epoch = _epoch;
+    final token = _session?.token ?? await _renew();
+    _ensure(epoch);
+    try {
+      return await call(token);
+    } on LibredeskException catch (error) {
+      if (error.kind != LibredeskErrorKind.unauthorized) rethrow;
+      _ensure(epoch);
+      // Another call may have renewed it meanwhile.
+      final current = _session?.token;
+      final next = current != null && current != token
+          ? current
+          : await _renew();
+      _ensure(epoch);
+      return call(next);
+    }
+  }
+
+  /// A new session token. Concurrent callers share one renewal.
+  Future<String> _renew({bool preferCurrentJwt = false}) {
+    final running = _renewing;
+    if (running != null) return running;
+    final renewal = _exchange(preferCurrentJwt: preferCurrentJwt);
+    _renewing = renewal;
+    void done() {
+      if (identical(_renewing, renewal)) _renewing = null;
+    }
+
+    unawaited(renewal.then((_) => done(), onError: (_) => done()));
+    return renewal;
+  }
+
+  Future<String> _exchange({required bool preferCurrentJwt}) async {
+    final epoch = _epoch;
+    if (_identity != LibredeskIdentity.user) {
+      if (_identity == LibredeskIdentity.visitor && _session != null) {
+        // A visitor's session cannot be renewed: they start over.
+        await _startOverAsVisitor();
+      }
+      throw const LibredeskException(LibredeskErrorKind.unauthorized);
+    }
+    final current = _jwt;
+    LibredeskException? refused;
+    if (current != null && (preferCurrentJwt || _jwtProvider == null)) {
+      try {
+        return await _openSession(current, epoch);
+      } on LibredeskException catch (error) {
+        if (error.kind != LibredeskErrorKind.unauthorized) rethrow;
+        refused = error;
+      }
+    }
+    final fresh = await _provideJwt();
+    _ensure(epoch);
+    if (fresh == null || fresh == current && refused != null) {
+      throw refused ??
+          const LibredeskException(LibredeskErrorKind.unauthorized);
+    }
+    _jwt = fresh;
+    return _openSession(fresh, epoch);
+  }
+
+  /// Drops a visitor session the server no longer knows.
+  Future<void> _startOverAsVisitor() async {
+    _reset();
+    _identity = LibredeskIdentity.visitor;
+    await _store.delete();
+  }
+
+  Future<String> _openSession(String jwt, int epoch) async {
+    final session = await client.exchange(jwt);
+    _ensure(epoch);
+    _session = session;
+    return session.token;
+  }
+
+  Future<String?> _provideJwt() async {
+    final provider = _jwtProvider;
+    if (provider == null) return null;
+    try {
+      final jwt = await provider();
+      return jwt == null || jwt.isEmpty ? null : jwt;
+    } catch (error) {
+      // The app's own code: whatever it throws means "no token now".
+      throw LibredeskException(
+        LibredeskErrorKind.network,
+        message: 'The user token provider failed: $error',
+      );
+    }
+  }
+
+  void _ensure(int epoch) {
+    if (epoch != _epoch) {
+      throw const LibredeskException(
+        LibredeskErrorKind.unauthorized,
+        message: 'The customer changed meanwhile',
+      );
+    }
+  }
+
+  void _replace(String uuid, String oldId, LibredeskMessage message) {
+    final thread = _threads[uuid];
+    if (thread == null) return;
+    _threads[uuid] = [
+      for (final item in thread)
+        // The live update may have brought the same message already.
+        if (item.uuid == oldId)
+          message
+        else if (item.uuid != message.uuid)
+          item,
+    ];
+    _changed();
+  }
+
+  void _noteLastMessage(LibredeskMessage message) {
+    final current = conversation(message.conversationUuid);
+    if (current == null) return;
+    _putConversation(
+      current.copyWith(
+        lastMessage: switch (message) {
+          LibredeskMessage(:final textContent) when textContent.isNotEmpty =>
+            textContent,
+          LibredeskMessage(isHtml: false, :final content)
+              when content.isNotEmpty =>
+            content,
+          _ => message.attachments.map((file) => file.name).join(', '),
+        },
+        lastMessageAt: message.createdAt,
+        lastAuthor: message.author,
+      ),
+    );
+  }
+
+  void _putConversation(LibredeskConversation conversation) {
+    _conversations = [
+      conversation,
+      for (final item in _conversations)
+        if (item.uuid != conversation.uuid) item,
+    ]..sort((a, b) => b.activityAt.compareTo(a.activityAt));
+  }
+
+  void _changed() {
+    if (_disposed) return;
+    _updateRealtime();
+    if (unreadConversationCount != _lastUnread) {
+      _lastUnread = unreadConversationCount;
+      _unread.add(_lastUnread);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _reset();
+    _disposed = true;
+    _realtime.stop();
+    unawaited(_subscription.cancel());
+    unawaited(_realtime.dispose());
+    unawaited(_unread.close());
+    client.close();
+    super.dispose();
+  }
+}

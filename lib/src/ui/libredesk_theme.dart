@@ -1,0 +1,213 @@
+import 'package:material_ui/material_ui.dart';
+
+/// A button the messenger needs. [onPressed] null means disabled.
+class LibredeskButtonSpec {
+  /// Creates a button description.
+  const LibredeskButtonSpec({required this.label, required this.onPressed});
+
+  /// Its text.
+  final String label;
+
+  /// What it does.
+  final VoidCallback? onPressed;
+}
+
+/// A page of the messenger, for [LibredeskTheme.scaffold] to frame.
+class LibredeskPageSpec {
+  /// Creates a page description.
+  const LibredeskPageSpec({
+    required this.title,
+    required this.child,
+    required this.onBack,
+    required this.onClose,
+  });
+
+  /// The page's title.
+  final String title;
+
+  /// The content. It fills the height it is given and scrolls by itself.
+  final Widget child;
+
+  /// Goes back to the list; null on the list itself.
+  final VoidCallback? onBack;
+
+  /// Closes the messenger; null when it is embedded in a page of the app.
+  final VoidCallback? onClose;
+}
+
+/// Frames a page.
+typedef LibredeskScaffoldBuilder =
+    Widget Function(BuildContext context, LibredeskPageSpec page);
+
+/// Draws a button.
+typedef LibredeskButtonBuilder =
+    Widget Function(BuildContext context, LibredeskButtonSpec button);
+
+/// The icons of the messenger.
+class LibredeskIcons {
+  /// Creates the set; Material's by default.
+  const LibredeskIcons({
+    this.back = const Icon(Icons.arrow_back),
+    this.close = const Icon(Icons.close),
+    this.send = const Icon(Icons.send),
+    this.attach = const Icon(Icons.attach_file),
+    this.file = const Icon(Icons.insert_drive_file_outlined),
+    this.launcher = const Icon(Icons.chat_bubble_outline),
+  });
+
+  /// Back to the list.
+  final Widget back;
+
+  /// Close the messenger.
+  final Widget close;
+
+  /// Send the message.
+  final Widget send;
+
+  /// Pick a file.
+  final Widget attach;
+
+  /// A file in a message.
+  final Widget file;
+
+  /// The launcher.
+  final Widget launcher;
+}
+
+/// The messenger's look, supplied by the app so its design system stays its
+/// own. Anything left out comes from the ambient [ThemeData].
+class LibredeskTheme {
+  /// Creates a look.
+  const LibredeskTheme({
+    this.scaffold,
+    this.primaryButton,
+    this.icons = const LibredeskIcons(),
+    this.accentColor,
+    this.onAccentColor,
+    this.backgroundColor,
+    this.surfaceColor,
+    this.customerBubbleColor,
+    this.onCustomerBubbleColor,
+    this.agentBubbleColor,
+    this.onAgentBubbleColor,
+    this.secondaryTextColor,
+    this.errorColor,
+    this.titleStyle,
+    this.bodyStyle,
+    this.captionStyle,
+    this.bubbleRadius = 18,
+    this.fieldRadius = 22,
+  });
+
+  /// Frames every page; a [Scaffold] with an [AppBar] by default.
+  final LibredeskScaffoldBuilder? scaffold;
+
+  /// The main button; a [FilledButton] by default.
+  final LibredeskButtonBuilder? primaryButton;
+
+  /// The icons.
+  final LibredeskIcons icons;
+
+  /// Send button, unread badge and links.
+  final Color? accentColor;
+
+  /// On [accentColor].
+  final Color? onAccentColor;
+
+  /// Behind the pages.
+  final Color? backgroundColor;
+
+  /// The message field and the notice.
+  final Color? surfaceColor;
+
+  /// The customer's messages.
+  final Color? customerBubbleColor;
+
+  /// On [customerBubbleColor].
+  final Color? onCustomerBubbleColor;
+
+  /// The agents' messages.
+  final Color? agentBubbleColor;
+
+  /// On [agentBubbleColor].
+  final Color? onAgentBubbleColor;
+
+  /// Times, names and hints.
+  final Color? secondaryTextColor;
+
+  /// Failures.
+  final Color? errorColor;
+
+  /// Headlines and conversation titles.
+  final TextStyle? titleStyle;
+
+  /// Messages.
+  final TextStyle? bodyStyle;
+
+  /// Times, names and hints.
+  final TextStyle? captionStyle;
+
+  /// The corners of a message.
+  final double bubbleRadius;
+
+  /// The corners of the message field.
+  final double fieldRadius;
+}
+
+/// [LibredeskTheme] with every gap filled from the ambient theme.
+class ResolvedLibredeskTheme {
+  /// Resolves [theme] where [context] is.
+  ResolvedLibredeskTheme(BuildContext context, this.theme)
+    : _ambient = Theme.of(context);
+
+  /// What the app gave.
+  final LibredeskTheme theme;
+
+  final ThemeData _ambient;
+
+  ColorScheme get _colors => _ambient.colorScheme;
+
+  /// See [LibredeskTheme.accentColor].
+  Color get accent => theme.accentColor ?? _colors.primary;
+
+  /// See [LibredeskTheme.onAccentColor].
+  Color get onAccent => theme.onAccentColor ?? _colors.onPrimary;
+
+  /// See [LibredeskTheme.backgroundColor].
+  Color get background => theme.backgroundColor ?? _colors.surface;
+
+  /// See [LibredeskTheme.surfaceColor].
+  Color get surface => theme.surfaceColor ?? _colors.surfaceContainerHighest;
+
+  /// See [LibredeskTheme.customerBubbleColor].
+  Color get customerBubble => theme.customerBubbleColor ?? accent;
+
+  /// See [LibredeskTheme.onCustomerBubbleColor].
+  Color get onCustomerBubble => theme.onCustomerBubbleColor ?? onAccent;
+
+  /// See [LibredeskTheme.agentBubbleColor].
+  Color get agentBubble => theme.agentBubbleColor ?? surface;
+
+  /// See [LibredeskTheme.onAgentBubbleColor].
+  Color get onAgentBubble => theme.onAgentBubbleColor ?? _colors.onSurface;
+
+  /// See [LibredeskTheme.secondaryTextColor].
+  Color get secondaryText =>
+      theme.secondaryTextColor ?? _colors.onSurfaceVariant;
+
+  /// See [LibredeskTheme.errorColor].
+  Color get error => theme.errorColor ?? _colors.error;
+
+  /// See [LibredeskTheme.titleStyle].
+  TextStyle get title =>
+      theme.titleStyle ?? _ambient.textTheme.titleMedium ?? const TextStyle();
+
+  /// See [LibredeskTheme.bodyStyle].
+  TextStyle get body =>
+      theme.bodyStyle ?? _ambient.textTheme.bodyMedium ?? const TextStyle();
+
+  /// See [LibredeskTheme.captionStyle].
+  TextStyle get caption =>
+      (theme.captionStyle ?? _ambient.textTheme.bodySmall ?? const TextStyle())
+          .copyWith(color: secondaryText);
+}

@@ -1,0 +1,8 @@
+{
+  "role": "library",
+  "workflows": {
+    "releasePlease": {
+      "merge": "person"
+    }
+  }
+}
