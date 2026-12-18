@@ -251,7 +251,10 @@ void main() {
         expect(find.text('About you'), findsOneWidget);
         final fields = find.byType(TextField);
         expect(fields, findsNWidgets(3)); // name, order number, message
-        final button = find.widgetWithText(FilledButton, 'Start the conversation');
+        final button = find.widgetWithText(
+          FilledButton,
+          'Start the conversation',
+        );
         expect(tester.widget<FilledButton>(button).onPressed, isNull);
         await tester.enterText(fields.at(0), 'Ada');
         await tester.enterText(fields.at(1), 'twelve');
@@ -295,8 +298,13 @@ void main() {
         };
         final uuid = '${server.addConversation()['uuid']}';
         server.addMessage(uuid, 'I want a person');
-        server.addMessage(uuid, 'Sure, one thing first.', author: 'ai_assistant')
-          ['meta'] = {'handoff_form_pending': true};
+        server.addMessage(
+          uuid,
+          'Sure, one thing first.',
+          author: 'ai_assistant',
+        )['meta'] = {
+          'handoff_form_pending': true,
+        };
         await start(tester, theme: theme);
         await libredesk.displayConversation(uuid);
         await tester.pumpAndSettle();
@@ -317,8 +325,11 @@ void main() {
         tester,
       ) async {
         final uuid = '${server.addConversation()['uuid']}';
-        server.addMessage(uuid, 'Which card?', author: 'ai_assistant')
-          ['meta'] = {
+        server.addMessage(
+          uuid,
+          'Which card?',
+          author: 'ai_assistant',
+        )['meta'] = {
           'suggested_replies': ['The physical one', 'The virtual one'],
         };
         await start(tester, theme: theme);
@@ -414,16 +425,17 @@ void main() {
         await finish(tester);
       });
 
-      testWidgets('a proactive message over the app, answered', (
-        tester,
-      ) async {
+      testWidgets('a proactive message over the app, answered', (tester) async {
         server.settings
           ..['has_campaigns'] = true
           ..['campaign_delay_seconds'] = 5;
         server.campaigns.add({
           'id': '33333333-3333-4333-8333-333333333333',
           'campaign_id': 'c',
-          'snapshot': {'message': 'Need a hand with your card?', 'sender': 'Ada'},
+          'snapshot': {
+            'message': 'Need a hand with your card?',
+            'sender': 'Ada',
+          },
         });
         await start(tester, theme: theme);
         libredesk.trackScreen('cards');
@@ -487,7 +499,10 @@ void main() {
     libredesk.trackScreen('https://app.example.com/other');
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(server.campaignContexts.last['url'], 'https://app.example.com/other');
+    expect(
+      server.campaignContexts.last['url'],
+      'https://app.example.com/other',
+    );
     expect(server.campaignContexts.last['event'], '');
     expect(server.campaignContexts.last['active_seconds'], 2);
     await finish(tester);
@@ -544,9 +559,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('the built-in words follow the inbox’s language', (
-    tester,
-  ) async {
+  testWidgets('the built-in words follow the inbox’s language', (tester) async {
     server.settings
       ..['language'] = 'fr-FR'
       ..['greeting_message'] = 'Bonjour {{ .FirstName | à vous }} !';
@@ -573,10 +586,7 @@ void main() {
       ..['branding'] = {
         'light': {
           'home_screen': {
-            'background': {
-              'type': 'image',
-              'image_url': '/uploads/home.png',
-            },
+            'background': {'type': 'image', 'image_url': '/uploads/home.png'},
             'fade_background': true,
           },
         },
