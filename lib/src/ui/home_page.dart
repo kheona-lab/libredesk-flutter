@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/help_models.dart';
 import '../api/libredesk_exception.dart';
 import '../api/models.dart';
 import '../core/libredesk_controller.dart';
@@ -30,9 +31,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _load() async {
+    final scope = widget.scope;
+    final controller = scope.controller;
     LibredeskException? error;
     try {
-      await widget.scope.controller.refresh();
+      await controller.refresh();
     } on LibredeskException catch (failure) {
       error = failure;
     }
@@ -41,6 +44,33 @@ class _HomePageState extends State<HomePage> {
       _loading = false;
       _error = error;
     });
+    final settings = controller.settings;
+    if (error != null || settings == null) return;
+    if (settings.hasHelp && controller.helpCenter == null) {
+      unawaited(_loadHelp());
+    }
+    // The inbox may want the conversation rather than the home screen.
+    if (scope.takeDirect() &&
+        settings.opensOnConversation(visitor: controller.isVisitor)) {
+      final latest = controller.conversations.firstOrNull;
+      if (latest != null) {
+        scope.go(LibredeskOpenConversation(latest.uuid));
+      } else if (controller.canStartConversation) {
+        scope.go(const LibredeskComposer());
+      }
+    }
+  }
+
+  Future<void> _loadHelp() async {
+    final scope = widget.scope;
+    try {
+      await scope.controller.loadHelp(
+        locale: scope.helpLocale,
+        fallbackLocale: scope.controller.settings?.fallbackLanguage,
+      );
+    } on LibredeskException {
+      // No help card this time; the next opening tries again.
+    }
   }
 
   void _retry() {
@@ -70,6 +100,7 @@ class _HomePageState extends State<HomePage> {
     }
     final canStart = scope.controller.canStartConversation;
     final inbox = theme.theme.followsInbox;
+    final apps = _HomeApps(scope: scope, settings: settings);
     final audience = identity == LibredeskIdentity.visitor
         ? settings?.visitors
         : settings?.users;
@@ -92,8 +123,7 @@ class _HomePageState extends State<HomePage> {
                       : _Welcome(scope: scope, settings: settings),
                 ),
                 if (conversations.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
+                  SliverToBoxAdapter(
                     child: _Message(
                       scope: scope,
                       title: canStart
@@ -110,6 +140,7 @@ class _HomePageState extends State<HomePage> {
                             key: ValueKey(conversations[index].uuid),
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                             child: _Card(
+                              scope: scope,
                               child: ConversationTile(
                                 scope: scope,
                                 conversation: conversations[index],
@@ -122,6 +153,7 @@ class _HomePageState extends State<HomePage> {
                             conversation: conversations[index],
                           ),
                   ),
+                SliverToBoxAdapter(child: apps),
               ],
             ),
           ),
@@ -150,11 +182,11 @@ class _Welcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = this.settings ?? const LibredeskSettings();
     final theme = scope.theme;
+    final greeting = scope.personal(settings.greeting).trim();
+    final introduction = scope.personal(settings.introduction).trim();
     final lines = [
-      if (settings.greeting.isNotEmpty)
-        Text(settings.greeting, style: theme.title),
-      if (settings.introduction.isNotEmpty)
-        Text(settings.introduction, style: theme.body),
+      if (greeting.isNotEmpty) Text(greeting, style: theme.title),
+      if (introduction.isNotEmpty) Text(introduction, style: theme.body),
       if (settings.notice.isNotEmpty)
         DecoratedBox(
           decoration: BoxDecoration(
@@ -193,6 +225,8 @@ class _InboxWelcome extends StatelessWidget {
     final settings = this.settings ?? const LibredeskSettings();
     final ambient = Theme.of(context);
     final look = settings.branding.of(ambient.brightness);
+    final greeting = scope.personal(settings.greeting).trim();
+    final introduction = scope.personal(settings.introduction).trim();
     final background = look.homeBackground;
     final gradient = look.homeGradient;
     final light = look.homeHeaderLight;
@@ -221,13 +255,16 @@ class _InboxWelcome extends StatelessWidget {
             ),
           ),
         ),
-      if (settings.greeting.isNotEmpty) Text(settings.greeting, style: large),
-      if (settings.introduction.isNotEmpty)
+      if (greeting.isNotEmpty) Text(greeting, style: large),
+      if (introduction.isNotEmpty)
         Text(
-          settings.introduction,
+          introduction,
           style: large.copyWith(color: headline.withValues(alpha: 0.7)),
         ),
     ];
+    final image = scope.controller.client.resolve(look.homeImageUrl);
+    final painted = gradient != null || background != null || image != null;
+    final page = scope.theme.background;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: gradient == null ? background : null,
@@ -238,25 +275,55 @@ class _InboxWelcome extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [gradient.$1, gradient.$2],
               ),
+        image: image == null
+            ? null
+            : DecorationImage(
+                image: NetworkImage(
+                  image.toString(),
+                  webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                ),
+                fit: BoxFit.cover,
+                onError: (_, _) {},
+              ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            ...header,
-            if (settings.notice.isNotEmpty)
-              Padding(
-                padding: EdgeInsets.only(top: header.isEmpty ? 0 : 12),
-                child: _Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(settings.notice, style: scope.theme.body),
+      // The background melts into the page, as set on the inbox.
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: painted && look.fadeBackground
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.55, 0.7, 0.85, 1],
+                  colors: [
+                    page.withValues(alpha: 0),
+                    page.withValues(alpha: 0.3),
+                    page.withValues(alpha: 0.72),
+                    page,
+                  ],
+                )
+              : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              ...header,
+              if (settings.notice.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: header.isEmpty ? 0 : 12),
+                  child: _Card(
+                    scope: scope,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(settings.notice, style: scope.theme.body),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -265,21 +332,220 @@ class _InboxWelcome extends StatelessWidget {
 
 /// A rounded, outlined card, as in Libredesk's web widget.
 class _Card extends StatelessWidget {
-  const _Card({required this.child});
+  const _Card({required this.scope, required this.child});
 
+  final MessengerScope scope;
   final Widget child;
 
   @override
+  Widget build(BuildContext context) => Material(
+    color: scope.theme.background,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: scope.theme.border),
+    ),
+    child: child,
+  );
+}
+
+/// The home screen's cards set on the inbox: announcements, links and the
+/// help center, in their order.
+class _HomeApps extends StatelessWidget {
+  const _HomeApps({required this.scope, required this.settings});
+
+  final MessengerScope scope;
+  final LibredeskSettings? settings;
+
+  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outline),
+    final help = scope.controller.helpCenter;
+    final cards = [
+      for (final app in settings?.homeApps ?? const <LibredeskHomeApp>[])
+        switch (app.type) {
+          LibredeskHomeAppType.announcement => _Announcement(scope, app),
+          LibredeskHomeAppType.externalLink when app.text.isNotEmpty =>
+            _ExternalLink(scope, app),
+          LibredeskHomeAppType.help when help?.hasArticles ?? false =>
+            _HelpCard(scope, help!),
+          _ => null,
+        },
+    ].nonNulls.toList();
+    if (cards.isEmpty) return const SizedBox(height: 8);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: cards,
       ),
-      child: child,
+    );
+  }
+}
+
+/// Opens [url] when it is a web address.
+VoidCallback? _opener(MessengerScope scope, String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !{'https', 'http'}.contains(uri.scheme)) return null;
+  return () => scope.openUrl(uri);
+}
+
+class _Announcement extends StatelessWidget {
+  const _Announcement(this.scope, this.app);
+
+  final MessengerScope scope;
+  final LibredeskHomeApp app;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = scope.theme;
+    final image = scope.controller.client.resolve(app.imageUrl);
+    final open = _opener(scope, app.url);
+    return Semantics(
+      link: open != null,
+      child: _Card(
+        scope: scope,
+        child: InkWell(
+          onTap: open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (image != null)
+                Image.network(
+                  image.toString(),
+                  fit: BoxFit.fitWidth,
+                  semanticLabel: app.title,
+                  webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              if (app.title.isNotEmpty || app.description.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      if (app.title.isNotEmpty)
+                        Text(
+                          app.title,
+                          style: theme.body.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      if (app.description.isNotEmpty)
+                        Text(app.description, style: theme.caption),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExternalLink extends StatelessWidget {
+  const _ExternalLink(this.scope, this.app);
+
+  final MessengerScope scope;
+  final LibredeskHomeApp app;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = scope.theme;
+    final open = _opener(scope, app.url);
+    return Semantics(
+      link: open != null,
+      child: _Card(
+        scope: scope,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: Text(
+                    app.text,
+                    style: theme.body.copyWith(fontWeight: FontWeight.w500),
+                  ),
+                ),
+                IconTheme.merge(
+                  data: IconThemeData(color: theme.secondaryText, size: 18),
+                  child: theme.theme.icons.externalLink,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HelpCard extends StatelessWidget {
+  const _HelpCard(this.scope, this.help);
+
+  final MessengerScope scope;
+  final LibredeskHelpCenter help;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = scope.theme;
+    return _Card(
+      scope: scope,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              color: theme.surface,
+              borderRadius: BorderRadius.circular(8),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: scope.openHelp,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          scope.strings.searchHelp,
+                          style: theme.body.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      IconTheme.merge(
+                        data: IconThemeData(color: theme.accent, size: 20),
+                        child: theme.theme.icons.search,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            for (final article in help.featured)
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => scope.openHelp(article: article.slug),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Text(article.title, style: theme.body),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

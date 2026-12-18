@@ -179,4 +179,146 @@ void main() {
     expect(settings.users.startLabel, 'Write to us');
     expect(const LibredeskSettings().branding.brightness, isNull);
   });
+  group('routes of the inbox features', () {
+    test('starts a conversation with the form and a campaign reply', () async {
+      final client = server.client();
+      await client.startConversation(
+        null,
+        'Hello',
+        formData: {'name': 'Ada', 'age': 36},
+        campaignDeliveryId: 'delivery-1',
+        browserKey: 'browser-1',
+      );
+      expect(server.initBodies.single, {
+        'message': 'Hello',
+        'form_data': {'name': 'Ada', 'age': 36},
+        'delivery_id': 'delivery-1',
+        'browser_key': 'browser-1',
+      });
+      await client.startConversation(null, 'Again', formData: const {});
+      expect(server.initBodies.last, {'message': 'Again'});
+    });
+
+    test('sends the handoff form', () async {
+      final uuid = '${server.addConversation()['uuid']}';
+      final client = server.client();
+      final session = await client.exchange('jwt-1');
+      await client.submitHandoffForm(session.token, uuid, {'email': 'a@b.c'});
+      expect(server.handoffForms.single, {
+        'form_data': {'email': 'a@b.c'},
+      });
+      expect(
+        server.requests.last.url.path,
+        '/api/v1/widget/chat/conversations/$uuid/handoff-form',
+      );
+    });
+
+    test('reads a transcript as text, with its file name', () async {
+      server.settings = {
+        ...server.settings,
+        'features': {'transcript': true},
+      };
+      final uuid = '${server.addConversation()['uuid']}';
+      final client = server.client();
+      final session = await client.exchange('jwt-1');
+      final transcript = await client.transcript(session.token, uuid);
+      expect(transcript.fileName, 'transcript-42.txt');
+      expect(transcript.text, 'Conversation $uuid\nSam: Hello');
+      expect(transcript.conversationUuid, uuid);
+    });
+
+    test('a transcript the inbox does not offer is refused', () async {
+      final uuid = '${server.addConversation()['uuid']}';
+      final client = server.client();
+      final session = await client.exchange('jwt-1');
+      await expectLater(
+        client.transcript(session.token, uuid),
+        failsWith(LibredeskErrorKind.forbidden),
+      );
+    });
+
+    test('reads the help center, with or without a session', () async {
+      final client = server.client();
+      expect(await client.help(), isNull);
+      server.help = {
+        'name': 'Help',
+        'locale': 'fr',
+        'tree': [
+          {
+            'id': 1,
+            'name': 'Cards',
+            'articles': [
+              {'id': 2, 'slug': 'lost', 'title': 'Lost card'},
+            ],
+          },
+        ],
+      };
+      final help = await client.help(locale: 'fr-FR', fallbackLocale: 'en-US');
+      expect(help!.articles.single.slug, 'lost');
+      expect(server.requests.last.url.queryParameters, {
+        'locale': 'fr-FR',
+        'fallback_locale': 'en-US',
+      });
+      expect(server.requests.last.headers['Authorization'], isNull);
+      final session = await client.exchange('jwt-1');
+      await client.help(token: session.token);
+      expect(server.optionalCallers, ['visitor', 'visitor', session.token]);
+      expect(server.requests.last.url.query, isEmpty);
+    });
+
+    test('searches the help center and reads an article', () async {
+      server.articles['lost card'] = {
+        'id': 2,
+        'slug': 'lost card',
+        'title': 'Lost card',
+        'content': '<p>Lock it.</p>',
+      };
+      final client = server.client();
+      final found = await client.searchHelp('lost', locale: 'en');
+      expect(found.single.content, isEmpty);
+      expect(server.requests.last.url.queryParameters, {
+        'q': 'lost',
+        'locale': 'en',
+      });
+      final article = await client.article('lost card');
+      expect(article.content, '<p>Lock it.</p>');
+      expect(
+        server.requests.last.url.path,
+        '/api/v1/widget/chat/help/articles/lost%20card',
+      );
+      await expectLater(
+        client.article('none'),
+        failsWith(LibredeskErrorKind.invalidRequest),
+      );
+    });
+
+    test('asks for a campaign and reports what was done with it', () async {
+      final client = server.client();
+      const context = LibredeskCampaignContext(
+        url: 'https://app.example.com/home',
+        browserKey: 'b',
+        sessionKey: 's',
+      );
+      expect(await client.nextCampaign(null, context), isNull);
+      server.campaigns.add({
+        'id': 'd',
+        'campaign_id': 'c',
+        'snapshot': {'message': 'Hi', 'sender': 'Ada'},
+      });
+      final delivery = await client.nextCampaign(null, context);
+      expect(delivery!.message, 'Hi');
+      expect(server.campaignContexts.last, context.toJson());
+      await client.campaignEvent(
+        null,
+        deliveryId: 'd',
+        browserKey: 'b',
+        event: LibredeskCampaignEvent.dismissed,
+      );
+      expect(server.campaignEvents.single, {
+        'delivery_id': 'd',
+        'browser_key': 'b',
+        'event': 'dismissed',
+      });
+    });
+  });
 }

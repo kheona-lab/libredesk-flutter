@@ -22,6 +22,8 @@ class LibredeskPageSpec {
     required this.child,
     required this.onBack,
     required this.onClose,
+    this.subtitle = '',
+    this.actions = const [],
   });
 
   /// The page's title.
@@ -35,6 +37,31 @@ class LibredeskPageSpec {
 
   /// Closes the messenger; null when it is embedded in a page of the app.
   final VoidCallback? onClose;
+
+  /// A line under the title, such as when support is back; empty when none.
+  final String subtitle;
+
+  /// Buttons for the page's bar, such as the help center or the transcript.
+  final List<LibredeskPageAction> actions;
+}
+
+/// A button in a page's bar, such as the transcript's.
+class LibredeskPageAction {
+  /// Creates an action.
+  const LibredeskPageAction({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  /// Its name, for screen readers and tooltips.
+  final String label;
+
+  /// Its icon.
+  final Widget icon;
+
+  /// What it does; null while it cannot.
+  final VoidCallback? onPressed;
 }
 
 /// Frames a page.
@@ -55,6 +82,13 @@ class LibredeskIcons {
     this.attach = const Icon(Icons.attach_file),
     this.file = const Icon(Icons.insert_drive_file_outlined),
     this.launcher = const Icon(Icons.chat_bubble_outline),
+    this.emoji = const Icon(Icons.emoji_emotions_outlined),
+    this.keyboard = const Icon(Icons.keyboard_outlined),
+    this.externalLink = const Icon(Icons.open_in_new),
+    this.help = const Icon(Icons.help_outline),
+    this.search = const Icon(Icons.search),
+    this.transcript = const Icon(Icons.download_outlined),
+    this.forward = const Icon(Icons.chevron_right),
   });
 
   /// Back to the list.
@@ -74,6 +108,27 @@ class LibredeskIcons {
 
   /// The launcher.
   final Widget launcher;
+
+  /// Open the emoji.
+  final Widget emoji;
+
+  /// Back to the keyboard from the emoji.
+  final Widget keyboard;
+
+  /// A link that leaves the app.
+  final Widget externalLink;
+
+  /// The help center.
+  final Widget help;
+
+  /// Search the help center.
+  final Widget search;
+
+  /// Get a conversation's transcript.
+  final Widget transcript;
+
+  /// Opens what a row leads to.
+  final Widget forward;
 }
 
 /// The messenger's look. [LibredeskTheme.inbox] (the default) takes it from
@@ -96,6 +151,7 @@ class LibredeskTheme {
     this.onAgentBubbleColor,
     this.secondaryTextColor,
     this.errorColor,
+    this.borderColor,
     this.titleStyle,
     this.bodyStyle,
     this.captionStyle,
@@ -122,6 +178,7 @@ class LibredeskTheme {
       onAgentBubbleColor = null,
       secondaryTextColor = null,
       errorColor = null,
+      borderColor = null,
       titleStyle = null,
       bodyStyle = null,
       captionStyle = null,
@@ -169,6 +226,9 @@ class LibredeskTheme {
 
   /// Failures.
   final Color? errorColor;
+
+  /// The outline of cards and fields.
+  final Color? borderColor;
 
   /// Headlines and conversation titles.
   final TextStyle? titleStyle;
@@ -229,6 +289,9 @@ class ResolvedLibredeskTheme {
 
   /// See [LibredeskTheme.errorColor].
   Color get error => theme.errorColor ?? _colors.error;
+
+  /// See [LibredeskTheme.borderColor].
+  Color get border => theme.borderColor ?? _colors.outlineVariant;
 
   /// See [LibredeskTheme.titleStyle].
   TextStyle get title =>
