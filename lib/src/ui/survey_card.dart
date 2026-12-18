@@ -230,11 +230,10 @@ class _SurveyCardState extends State<SurveyCard> {
                 style: const TextStyle(fontSize: 22),
               ),
               const SizedBox(height: 4),
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.caption,
+              // A long name ("Excellent", "Très bien") shrinks to fit its fifth of the row rather than being cut.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(name, maxLines: 1, style: theme.caption),
               ),
             ],
           ),
