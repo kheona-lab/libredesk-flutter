@@ -28,6 +28,7 @@ class LibredeskCampaignTracker {
     LibredeskSessionStore? keyStore,
     bool Function()? canShow,
     Random? random,
+    this.keepAcrossScreens = false,
   }) : _baseUrl = baseUrl,
        _keyStore = keyStore ?? LibredeskMemorySessionStore(),
        _canShow = canShow ?? _always,
@@ -45,6 +46,10 @@ class LibredeskCampaignTracker {
 
   /// The longest event name the server takes.
   static const maxEventLength = 128;
+
+  /// Whether a message received stays when the screen changes: one waiting
+  /// inside the messenger does, a pop-up over a screen does not.
+  final bool keepAcrossScreens;
 
   /// The state the tracker reads and asks through.
   final LibredeskController controller;
@@ -105,7 +110,7 @@ class LibredeskCampaignTracker {
     _event = '';
     _asked = false;
     _gap = _firstGap;
-    _drop();
+    if (!keepAcrossScreens) _drop();
   }
 
   /// Something happened on the current screen, such as `card_locked`; a
