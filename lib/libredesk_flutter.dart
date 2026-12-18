@@ -29,6 +29,7 @@ export 'src/ui/libredesk_theme.dart'
         LibredeskButtonBuilder,
         LibredeskButtonSpec,
         LibredeskIcons,
+        LibredeskPageAction,
         LibredeskPageSpec,
         LibredeskScaffoldBuilder,
         LibredeskTheme;

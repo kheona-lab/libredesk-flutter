@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/help_models.dart';
 import '../api/models.dart';
 import 'libredesk_strings.dart';
 import 'libredesk_theme.dart';
@@ -9,6 +10,13 @@ import 'libredesk_theme.dart';
 /// Lets the customer pick a file, or returns null when they change their mind.
 typedef LibredeskFilePicker =
     FutureOr<LibredeskFile?> Function(BuildContext context);
+
+/// Takes a conversation's transcript: to save, share or print it.
+typedef LibredeskTranscriptHandler =
+    FutureOr<void> Function(
+      BuildContext context,
+      LibredeskTranscript transcript,
+    );
 
 /// How the messenger comes up on a phone. A wide window (700 points and
 /// more) always gets a panel in the middle.
@@ -29,6 +37,8 @@ class LibredeskOptions {
     this.pickFile,
     this.onOpenUrl,
     this.presentation = LibredeskPresentation.page,
+    this.onTranscript,
+    this.campaignBaseUrl,
   });
 
   /// A page or a sheet, on a phone.
@@ -47,4 +57,16 @@ class LibredeskOptions {
 
   /// Opens a link, a picture or a file. The browser by default.
   final ValueChanged<Uri>? onOpenUrl;
+
+  /// Takes a conversation's transcript, when the inbox offers transcripts.
+  /// Without it the transcript is copied to the clipboard: the SDK brings no
+  /// file or share plugin.
+  final LibredeskTranscriptHandler? onTranscript;
+
+  /// The address your screens are given for proactive messages, such as
+  /// `https://app.example.com`: `trackScreen('cards')` reports
+  /// `https://app.example.com/cards`, which the campaigns' address rules
+  /// match. Without it, the inbox's website address, else the Libredesk
+  /// server's.
+  final Uri? campaignBaseUrl;
 }
