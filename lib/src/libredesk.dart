@@ -379,7 +379,10 @@ class Libredesk {
               ),
               // The messenger keeps the inbox's background to the edge.
               backgroundColor: Colors.transparent,
-              builder: (_) => messenger,
+              builder: (_) => FractionallySizedBox(
+                heightFactor: _options.sheetHeight,
+                child: messenger,
+              ),
             ),
           };
     _route = route;

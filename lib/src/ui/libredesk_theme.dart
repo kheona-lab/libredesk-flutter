@@ -65,12 +65,16 @@ class LibredeskPageAction {
 }
 
 /// Frames a page.
-typedef LibredeskScaffoldBuilder =
-    Widget Function(BuildContext context, LibredeskPageSpec page);
+typedef LibredeskScaffoldBuilder = Widget Function(
+  BuildContext context,
+  LibredeskPageSpec page,
+);
 
 /// Draws a button.
-typedef LibredeskButtonBuilder =
-    Widget Function(BuildContext context, LibredeskButtonSpec button);
+typedef LibredeskButtonBuilder = Widget Function(
+  BuildContext context,
+  LibredeskButtonSpec button,
+);
 
 /// The icons of the messenger.
 class LibredeskIcons {

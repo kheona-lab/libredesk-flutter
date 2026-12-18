@@ -183,10 +183,12 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
   void _go(LibredeskDestination destination) {
     // A push about the conversation on screen must not restart the page, nor
     // lose what is being typed.
-    if ((_destination, destination) case (
-      LibredeskOpenConversation(uuid: final current),
-      LibredeskOpenConversation(uuid: final next),
-    ) when current == next) {
+    if ((_destination, destination)
+        case (
+          LibredeskOpenConversation(uuid: final current),
+          LibredeskOpenConversation(uuid: final next),
+        )
+        when current == next) {
       return;
     }
     setState(() {
@@ -429,13 +431,39 @@ class _DefaultScaffold extends StatelessWidget {
   final MessengerScope scope;
   final LibredeskPageSpec page;
 
+  /// With the inbox's look, the top bar takes the home screen's background
+  /// (a gradient's first colour), so it runs to the top edge as the inbox's
+  /// widget does, and its text the header colour set for it. Null: the page
+  /// background.
+  (Color, Color)? _barColors(BuildContext context) {
+    if (!scope.theme.theme.followsInbox) return null;
+    final look = scope.controller.settings?.branding.of(
+      Theme.of(context).brightness,
+    );
+    final color = look?.homeGradient?.$1 ?? look?.homeBackground;
+    if (look == null || color == null) return null;
+    final light =
+        look.homeHeaderLight ??
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark;
+    return (color, light ? const Color(0xFFFFFFFF) : const Color(0xFF09090B));
+  }
+
   @override
   Widget build(BuildContext context) {
     final icons = scope.theme.theme.icons;
+    final bar = _barColors(context);
     return Scaffold(
       backgroundColor: scope.theme.background,
       appBar: AppBar(
-        backgroundColor: scope.theme.background,
+        backgroundColor: bar?.$1 ?? scope.theme.background,
+        foregroundColor: bar?.$2,
+        shape: bar == null ? null : const Border(),
+        titleTextStyle: bar == null
+            ? null
+            : Theme.of(context).appBarTheme.titleTextStyle
+                  ?.copyWith(color: bar.$2),
+        iconTheme: bar == null ? null : IconThemeData(color: bar.$2),
+        actionsIconTheme: bar == null ? null : IconThemeData(color: bar.$2),
         automaticallyImplyLeading: false,
         leading: page.onBack == null
             ? null

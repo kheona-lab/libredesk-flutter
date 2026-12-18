@@ -8,15 +8,15 @@ import 'libredesk_strings.dart';
 import 'libredesk_theme.dart';
 
 /// Lets the customer pick a file, or returns null when they change their mind.
-typedef LibredeskFilePicker =
-    FutureOr<LibredeskFile?> Function(BuildContext context);
+typedef LibredeskFilePicker = FutureOr<LibredeskFile?> Function(
+  BuildContext context,
+);
 
 /// Takes a conversation's transcript: to save, share or print it.
-typedef LibredeskTranscriptHandler =
-    FutureOr<void> Function(
-      BuildContext context,
-      LibredeskTranscript transcript,
-    );
+typedef LibredeskTranscriptHandler = FutureOr<void> Function(
+  BuildContext context,
+  LibredeskTranscript transcript,
+);
 
 /// How the messenger comes up on a phone. A wide window (700 points and
 /// more) always gets a panel in the middle.
@@ -39,10 +39,15 @@ class LibredeskOptions {
     this.presentation = LibredeskPresentation.page,
     this.onTranscript,
     this.campaignBaseUrl,
-  });
+    this.sheetHeight = 0.85,
+  }) : assert(sheetHeight > 0 && sheetHeight <= 1);
 
   /// A page or a sheet, on a phone.
   final LibredeskPresentation presentation;
+
+  /// With [LibredeskPresentation.sheet], the share of the screen the sheet
+  /// covers, below the status bar: the app stays in sight above it.
+  final double sheetHeight;
 
   /// The look: the inbox's, set in Libredesk ([LibredeskTheme.inbox], the
   /// default), or the app's own ([LibredeskTheme]).

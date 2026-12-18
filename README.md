@@ -103,6 +103,7 @@ options: LibredeskOptions(
   onTranscript: (context, transcript) { /* save or share transcript.bytes; copied to the clipboard by default */ },
   campaignBaseUrl: Uri.parse('https://app.example.com/'), // where trackScreen's paths live
   presentation: LibredeskPresentation.sheet, // a sheet over the app; a full-screen page by default
+  sheetHeight: 0.85, // the share of the screen the sheet covers (the default)
 ),
 ```
 
