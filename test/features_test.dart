@@ -159,6 +159,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Lock it at once.', findRichText: true), findsOne);
         expect(find.text('Help'), findsOneWidget);
+        // The page's bar over a hairline, as on the web widget.
+        final bar = tester.widget<AppBar>(find.byType(AppBar));
+        expect((bar.shape! as Border).bottom.width, greaterThan(0));
+        expect(bar.foregroundColor, isNull);
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
         // The list: a collection, opened to its articles.

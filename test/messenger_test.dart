@@ -350,6 +350,11 @@ void main() {
     final bar = tester.widget<AppBar>(find.byType(AppBar));
     expect(bar.backgroundColor, const Color(0xFFE8B868));
     expect(bar.foregroundColor, const Color(0xFF09090B)); // dark on gold
+    // Only the home screen: any other page has the page's bar.
+    await libredesk.displayMessageComposer('');
+    await tester.pumpAndSettle();
+    final other = tester.widget<AppBar>(find.byType(AppBar));
+    expect(other.backgroundColor, isNot(const Color(0xFFE8B868)));
     await finish(tester);
   });
 

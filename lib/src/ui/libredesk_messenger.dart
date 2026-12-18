@@ -400,7 +400,7 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
               key: ValueKey((_visit, help)),
               child: scaffold != null
                   ? scaffold(context, page)
-                  : _DefaultScaffold(scope: scope, page: page),
+                  : _DefaultScaffold(scope: scope, page: page, home: atHome),
             ),
           );
         },
@@ -479,18 +479,25 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
 }
 
 class _DefaultScaffold extends StatelessWidget {
-  const _DefaultScaffold({required this.scope, required this.page});
+  const _DefaultScaffold({
+    required this.scope,
+    required this.page,
+    required this.home,
+  });
 
   final MessengerScope scope;
   final LibredeskPageSpec page;
+
+  /// The home screen: the only page whose bar takes the inbox's colours.
+  final bool home;
 
   /// With the inbox's look, the top bar takes the home screen's background
   /// (a gradient's first colour), so it runs to the top edge as the inbox's
   /// widget does, and its text the header colour set for it. Null: the page
   /// background.
   (Color, Color)? _barColors(BuildContext context) {
-    // A conversation's bar is the page's, as on the web widget.
-    if (page.avatar != null) return null;
+    // Every other page's bar is the page's, as on the web widget.
+    if (!home) return null;
     if (!scope.theme.theme.followsInbox) return null;
     final look = scope.controller.settings?.branding.of(
       Theme.of(context).brightness,
@@ -514,7 +521,13 @@ class _DefaultScaffold extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: bar?.$1 ?? scope.theme.background,
         foregroundColor: bar?.$2,
-        shape: bar == null ? null : const Border(),
+        surfaceTintColor: home ? null : Colors.transparent,
+        // Off the home screen, a hairline under the bar, as on the web widget.
+        shape: bar != null
+            ? const Border()
+            : home
+            ? null
+            : Border(bottom: BorderSide(color: scope.theme.border)),
         titleTextStyle: bar == null
             ? null
             : Theme.of(
