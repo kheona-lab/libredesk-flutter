@@ -8,15 +8,15 @@ import 'libredesk_strings.dart';
 import 'libredesk_theme.dart';
 
 /// Lets the customer pick a file, or returns null when they change their mind.
-typedef LibredeskFilePicker = FutureOr<LibredeskFile?> Function(
-  BuildContext context,
-);
+typedef LibredeskFilePicker =
+    FutureOr<LibredeskFile?> Function(BuildContext context);
 
 /// Takes a conversation's transcript: to save, share or print it.
-typedef LibredeskTranscriptHandler = FutureOr<void> Function(
-  BuildContext context,
-  LibredeskTranscript transcript,
-);
+typedef LibredeskTranscriptHandler =
+    FutureOr<void> Function(
+      BuildContext context,
+      LibredeskTranscript transcript,
+    );
 
 /// How the messenger comes up on a phone. A wide window (700 points and
 /// more) always gets a panel in the middle.

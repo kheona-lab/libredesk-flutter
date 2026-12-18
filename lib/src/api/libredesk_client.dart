@@ -50,9 +50,9 @@ class LibredeskClient {
   }
 
   /// The live updates address.
-  Uri get realtimeUrl =>
-      _url('/widget/ws')
-          .replace(scheme: baseUrl.scheme == 'http' ? 'ws' : 'wss');
+  Uri get realtimeUrl => _url(
+    '/widget/ws',
+  ).replace(scheme: baseUrl.scheme == 'http' ? 'ws' : 'wss');
 
   /// The inbox's public settings.
   Future<LibredeskSettings> settings() async =>
@@ -162,9 +162,9 @@ class LibredeskClient {
         ..headers['Accept'] = 'text/plain',
     );
     final disposition = response.headers['content-disposition'] ?? '';
-    final name = RegExp(r'filename="?([^";]+)"?')
-        .firstMatch(disposition)
-        ?.group(1);
+    final name = RegExp(
+      r'filename="?([^";]+)"?',
+    ).firstMatch(disposition)?.group(1);
     return LibredeskTranscript(
       conversationUuid: uuid,
       fileName: name ?? 'transcript-$uuid.txt',

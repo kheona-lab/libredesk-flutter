@@ -183,12 +183,10 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
   void _go(LibredeskDestination destination) {
     // A push about the conversation on screen must not restart the page, nor
     // lose what is being typed.
-    if ((_destination, destination)
-        case (
-          LibredeskOpenConversation(uuid: final current),
-          LibredeskOpenConversation(uuid: final next),
-        )
-        when current == next) {
+    if ((_destination, destination) case (
+      LibredeskOpenConversation(uuid: final current),
+      LibredeskOpenConversation(uuid: final next),
+    ) when current == next) {
       return;
     }
     setState(() {
@@ -460,8 +458,9 @@ class _DefaultScaffold extends StatelessWidget {
         shape: bar == null ? null : const Border(),
         titleTextStyle: bar == null
             ? null
-            : Theme.of(context).appBarTheme.titleTextStyle
-                  ?.copyWith(color: bar.$2),
+            : Theme.of(
+                context,
+              ).appBarTheme.titleTextStyle?.copyWith(color: bar.$2),
         iconTheme: bar == null ? null : IconThemeData(color: bar.$2),
         actionsIconTheme: bar == null ? null : IconThemeData(color: bar.$2),
         automaticallyImplyLeading: false,
