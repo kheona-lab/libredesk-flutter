@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libredesk_flutter/libredesk_flutter.dart';
@@ -369,6 +370,29 @@ void main() {
         await libredesk.displayMessageComposer('');
         await tester.pumpAndSettle();
         expect(find.byTooltip('Emoji'), findsNothing);
+        await finish(tester);
+      });
+
+      testWidgets('a survey on a narrow phone shows every rating name whole', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final uuid = '${server.addConversation()['uuid']}';
+        server.addSurvey(uuid);
+        await start(tester, theme: theme);
+        await libredesk.displayConversation(uuid);
+        await tester.pumpAndSettle();
+        for (final name in ['Poor', 'Fair', 'Good', 'Great', 'Excellent']) {
+          final text = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.text(name),
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(text.didExceedMaxLines, isFalse, reason: name);
+        }
         await finish(tester);
       });
 
