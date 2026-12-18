@@ -69,6 +69,13 @@ class _HomePageState extends State<HomePage> {
       return Center(child: CircularProgressIndicator(color: theme.accent));
     }
     final canStart = scope.controller.canStartConversation;
+    final inbox = theme.theme.followsInbox;
+    final audience = identity == LibredeskIdentity.visitor
+        ? settings?.visitors
+        : settings?.users;
+    final startLabel = inbox && (audience?.startLabel.isNotEmpty ?? false)
+        ? audience!.startLabel
+        : strings.newMessage;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -80,7 +87,9 @@ class _HomePageState extends State<HomePage> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(
-                  child: _Welcome(scope: scope, settings: settings),
+                  child: inbox
+                      ? _InboxWelcome(scope: scope, settings: settings)
+                      : _Welcome(scope: scope, settings: settings),
                 ),
                 if (conversations.isEmpty)
                   SliverFillRemaining(
@@ -96,11 +105,22 @@ class _HomePageState extends State<HomePage> {
                 else
                   SliverList.builder(
                     itemCount: conversations.length,
-                    itemBuilder: (context, index) => ConversationTile(
-                      key: ValueKey(conversations[index].uuid),
-                      scope: scope,
-                      conversation: conversations[index],
-                    ),
+                    itemBuilder: (context, index) => inbox
+                        ? Padding(
+                            key: ValueKey(conversations[index].uuid),
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: _Card(
+                              child: ConversationTile(
+                                scope: scope,
+                                conversation: conversations[index],
+                              ),
+                            ),
+                          )
+                        : ConversationTile(
+                            key: ValueKey(conversations[index].uuid),
+                            scope: scope,
+                            conversation: conversations[index],
+                          ),
                   ),
               ],
             ),
@@ -111,7 +131,7 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: PrimaryButton(
               scope: scope,
-              label: strings.newMessage,
+              label: startLabel,
               onPressed: () => scope.go(const LibredeskComposer()),
             ),
           ),
@@ -155,6 +175,111 @@ class _Welcome extends StatelessWidget {
         spacing: 8,
         children: lines,
       ),
+    );
+  }
+}
+
+/// The home screen's header as Libredesk's web widget draws it: the logo,
+/// the greeting and the introduction in large type, on the background set
+/// for the inbox.
+class _InboxWelcome extends StatelessWidget {
+  const _InboxWelcome({required this.scope, required this.settings});
+
+  final MessengerScope scope;
+  final LibredeskSettings? settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = this.settings ?? const LibredeskSettings();
+    final ambient = Theme.of(context);
+    final look = settings.branding.of(ambient.brightness);
+    final background = look.homeBackground;
+    final gradient = look.homeGradient;
+    final light = look.homeHeaderLight;
+    final headline = light == null
+        ? ambient.colorScheme.onSurface
+        : light
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF09090B);
+    final large = TextStyle(
+      fontSize: 28,
+      height: 1.15,
+      fontWeight: FontWeight.w600,
+      letterSpacing: -0.4,
+      color: headline,
+    );
+    final header = [
+      if (look.logoUrl.isNotEmpty)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            height: 28,
+            child: Image.network(
+              look.logoUrl,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      if (settings.greeting.isNotEmpty) Text(settings.greeting, style: large),
+      if (settings.introduction.isNotEmpty)
+        Text(
+          settings.introduction,
+          style: large.copyWith(color: headline.withValues(alpha: 0.7)),
+        ),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: gradient == null ? background : null,
+        gradient: gradient == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [gradient.$1, gradient.$2],
+              ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            ...header,
+            if (settings.notice.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(top: header.isEmpty ? 0 : 12),
+                child: _Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(settings.notice, style: scope.theme.body),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A rounded, outlined card, as in Libredesk's web widget.
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.outline),
+      ),
+      child: child,
     );
   }
 }

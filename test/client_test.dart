@@ -1,3 +1,4 @@
+import 'dart:ui' show Brightness, Color;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -141,5 +142,41 @@ void main() {
         reason: body,
       );
     }
+  });
+
+  test('reads the inbox\'s look; anything unset or malformed is left out', () {
+    final settings = LibredeskSettings.fromJson({
+      'theme': 'dark',
+      'users': {'start_conversation_button_text': ' Write to us '},
+      'branding': {
+        'dark': {
+          'colors': {'primary': '#C9A227'},
+          'logo_url': 'https://example.com/logo.png',
+          'home_screen': {
+            'header_text_color': 'white',
+            'background': {
+              'type': 'gradient',
+              'gradient_start': '#000',
+              'gradient_end': '#112233',
+            },
+          },
+        },
+        'light': {
+          'colors': {'primary': 'gold'},
+        },
+      },
+    });
+    final branding = settings.branding;
+    expect(branding.brightness, Brightness.dark);
+    expect(branding.dark.primary, const Color(0xFFC9A227));
+    expect(branding.dark.logoUrl, 'https://example.com/logo.png');
+    expect(branding.dark.homeHeaderLight, isTrue);
+    expect(branding.dark.homeGradient, (
+      const Color(0xFF000000),
+      const Color(0xFF112233),
+    ));
+    expect(branding.light.primary, isNull);
+    expect(settings.users.startLabel, 'Write to us');
+    expect(const LibredeskSettings().branding.brightness, isNull);
   });
 }

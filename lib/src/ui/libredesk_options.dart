@@ -10,17 +10,32 @@ import 'libredesk_theme.dart';
 typedef LibredeskFilePicker =
     FutureOr<LibredeskFile?> Function(BuildContext context);
 
+/// How the messenger comes up on a phone. A wide window (700 points and
+/// more) always gets a panel in the middle.
+enum LibredeskPresentation {
+  /// A full-screen page.
+  page,
+
+  /// A sheet over the app, nearly the screen's height, inside its safe areas.
+  sheet,
+}
+
 /// How the messenger looks and reaches the rest of the app.
 class LibredeskOptions {
   /// Creates the options.
   const LibredeskOptions({
-    this.theme = const LibredeskTheme(),
+    this.theme = const LibredeskTheme.inbox(),
     this.strings,
     this.pickFile,
     this.onOpenUrl,
+    this.presentation = LibredeskPresentation.page,
   });
 
-  /// The look.
+  /// A page or a sheet, on a phone.
+  final LibredeskPresentation presentation;
+
+  /// The look: the inbox's, set in Libredesk ([LibredeskTheme.inbox], the
+  /// default), or the app's own ([LibredeskTheme]).
   final LibredeskTheme theme;
 
   /// The texts for a language; [LibredeskStrings.forLocale] by default.

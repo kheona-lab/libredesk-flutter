@@ -245,7 +245,24 @@ class Libredesk {
               child: SizedBox(width: 460, height: 720, child: messenger),
             ),
           )
-        : MaterialPageRoute(fullscreenDialog: true, builder: (_) => messenger);
+        : switch (_options.presentation) {
+            LibredeskPresentation.page => MaterialPageRoute(
+              fullscreenDialog: true,
+              builder: (_) => messenger,
+            ),
+            LibredeskPresentation.sheet => ModalBottomSheetRoute(
+              isScrollControlled: true,
+              useSafeArea: true,
+              showDragHandle: false,
+              clipBehavior: Clip.antiAlias,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+              ),
+              // The messenger keeps the inbox's background to the edge.
+              backgroundColor: Colors.transparent,
+              builder: (_) => messenger,
+            ),
+          };
     _route = route;
     // Not awaited: like any display call, it returns once the messenger opens.
     unawaited(

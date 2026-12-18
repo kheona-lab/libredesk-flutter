@@ -76,7 +76,12 @@ Every call that reaches the server throws a `LibredeskException`, with a `kind` 
 
 ## Make it yours
 
-`LibredeskOptions` takes the look, the words and what the SDK leaves to your app:
+**By default the messenger looks like Libredesk's own web widget**, from the inbox's settings in Libredesk (Live chat →
+appearance): its main colour, light or dark, the home screen's logo, background, greeting and button text, on
+Libredesk's neutral greys (`LibredeskTheme.inbox()`). Support changes them in Libredesk, with no app release.
+
+**Or draw it with your own design system**: pass a `LibredeskTheme(...)`. `LibredeskOptions` takes the look, the words,
+how it comes up and what the SDK leaves to your app:
 
 ```dart
 options: LibredeskOptions(
@@ -88,10 +93,12 @@ options: LibredeskOptions(
   strings: (locale) => LibredeskStrings.forLocale(locale), // English and French are built in
   pickFile: (context) async { /* your file picker; without it, no attachment button */ },
   onOpenUrl: (uri) { /* the browser by default */ },
+  presentation: LibredeskPresentation.sheet, // a sheet over the app; a full-screen page by default
 ),
 ```
 
-Anything left out comes from your `ThemeData`. To embed the messenger in a page of your own, use the `LibredeskMessenger`
+With `LibredeskTheme(...)`, anything left out comes from your `ThemeData`. A wide window (700 points and more) always
+gets a panel in the middle. To embed the messenger in a page of your own, use the `LibredeskMessenger`
 widget. To draw everything yourself, use `LibredeskController`, which the built-in screens are made of.
 
 ## Push notifications
