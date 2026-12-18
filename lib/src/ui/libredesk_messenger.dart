@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/libredesk_exception.dart';
+import '../api/models.dart';
 import '../core/libredesk_controller.dart';
 import 'conversation_page.dart';
 import 'home_page.dart';
@@ -167,6 +168,21 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.options.theme.followsInbox) return _page(context);
+    // The inbox's look, read again with the settings at each visit.
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => Theme(
+        data: inboxThemeData(
+          widget.controller.settings?.branding ?? const LibredeskBranding(),
+          Theme.of(context),
+        ),
+        child: Builder(builder: _page),
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context) {
     final locale = Localizations.maybeLocaleOf(context) ?? const Locale('en');
     final strings = (widget.options.strings ?? LibredeskStrings.forLocale)(
       locale,

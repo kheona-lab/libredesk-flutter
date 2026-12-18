@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
+
 /// A button the messenger needs. [onPressed] null means disabled.
 class LibredeskButtonSpec {
   /// Creates a button description.
@@ -74,8 +76,10 @@ class LibredeskIcons {
   final Widget launcher;
 }
 
-/// The messenger's look, supplied by the app so its design system stays its
-/// own. Anything left out comes from the ambient [ThemeData].
+/// The messenger's look. [LibredeskTheme.inbox] (the default) takes it from
+/// the inbox's settings in Libredesk; [LibredeskTheme.new] lets the app draw
+/// it with its own design system, anything left out coming from the ambient
+/// [ThemeData].
 class LibredeskTheme {
   /// Creates a look.
   const LibredeskTheme({
@@ -97,7 +101,35 @@ class LibredeskTheme {
     this.captionStyle,
     this.bubbleRadius = 18,
     this.fieldRadius = 22,
-  });
+  }) : followsInbox = false;
+
+  /// The look set in Libredesk's admin for the inbox, close to Libredesk's
+  /// own web widget: its main colour, light or dark, the home screen's
+  /// background and logo, on Libredesk's neutral greys. Support changes it in
+  /// Libredesk, with no app release. Until the inbox's settings are read, the
+  /// app's own colours stand in.
+  const LibredeskTheme.inbox({this.icons = const LibredeskIcons()})
+    : followsInbox = true,
+      scaffold = null,
+      primaryButton = null,
+      accentColor = null,
+      onAccentColor = null,
+      backgroundColor = null,
+      surfaceColor = null,
+      customerBubbleColor = null,
+      onCustomerBubbleColor = null,
+      agentBubbleColor = null,
+      onAgentBubbleColor = null,
+      secondaryTextColor = null,
+      errorColor = null,
+      titleStyle = null,
+      bodyStyle = null,
+      captionStyle = null,
+      bubbleRadius = 14,
+      fieldRadius = 10;
+
+  /// Whether the look comes from the inbox's settings ([LibredeskTheme.inbox]).
+  final bool followsInbox;
 
   /// Frames every page; a [Scaffold] with an [AppBar] by default.
   final LibredeskScaffoldBuilder? scaffold;
@@ -210,4 +242,53 @@ class ResolvedLibredeskTheme {
   TextStyle get caption =>
       (theme.captionStyle ?? _ambient.textTheme.bodySmall ?? const TextStyle())
           .copyWith(color: secondaryText);
+}
+
+/// Libredesk's neutral greys, light and dark, and the inbox's main colour:
+/// the [ThemeData] the messenger draws with under [LibredeskTheme.inbox].
+ThemeData inboxThemeData(LibredeskBranding branding, ThemeData ambient) {
+  final brightness = branding.brightness ?? ambient.brightness;
+  final dark = brightness == Brightness.dark;
+  final primary =
+      branding.of(brightness).primary ?? ambient.colorScheme.primary;
+  final onPrimary =
+      ThemeData.estimateBrightnessForColor(primary) == Brightness.dark
+      ? const Color(0xFFFAFAFA)
+      : const Color(0xFF18181B);
+  final foreground = dark ? const Color(0xFFFAFAFA) : const Color(0xFF09090B);
+  final muted = dark ? const Color(0xFF27272A) : const Color(0xFFF4F4F5);
+  final mutedForeground = dark
+      ? const Color(0xFFA1A1AA)
+      : const Color(0xFF71717A);
+  final border = dark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7);
+  final background = dark ? const Color(0xFF09090B) : const Color(0xFFFFFFFF);
+  final scheme = ColorScheme(
+    brightness: brightness,
+    primary: primary,
+    onPrimary: onPrimary,
+    secondary: primary,
+    onSecondary: onPrimary,
+    error: dark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
+    onError: const Color(0xFFFFFFFF),
+    surface: background,
+    onSurface: foreground,
+    surfaceContainerHighest: muted,
+    onSurfaceVariant: mutedForeground,
+    outline: border,
+    outlineVariant: border,
+  );
+  return ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: background,
+    dividerColor: border,
+    appBarTheme: AppBarTheme(
+      backgroundColor: background,
+      foregroundColor: foreground,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: true,
+      shape: Border(bottom: BorderSide(color: border)),
+    ),
+  );
 }

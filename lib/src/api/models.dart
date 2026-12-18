@@ -1,3 +1,5 @@
+import 'dart:ui' show Brightness, Color;
+
 import 'package:flutter/foundation.dart';
 
 import 'json.dart';
@@ -315,6 +317,7 @@ class LibredeskAudience {
     this.canStartConversation = true,
     this.singleConversation = false,
     this.canReplyToClosed = true,
+    this.startLabel = '',
   });
 
   /// Reads `users` or `visitors`.
@@ -323,6 +326,7 @@ class LibredeskAudience {
         canStartConversation: json.boolean('allow_start_conversation'),
         singleConversation: json.boolean('prevent_multiple_conversations'),
         canReplyToClosed: !json.boolean('prevent_reply_to_closed_conversation'),
+        startLabel: json.string('start_conversation_button_text').trim(),
       );
 
   /// Whether a new conversation can be started.
@@ -333,6 +337,109 @@ class LibredeskAudience {
 
   /// Whether a closed conversation still takes messages.
   final bool canReplyToClosed;
+
+  /// The text of the button that starts a conversation, empty when not set.
+  final String startLabel;
+}
+
+/// The inbox's look for one brightness, as set in Libredesk's admin.
+@immutable
+class LibredeskBrandingColors {
+  /// Creates a look.
+  const LibredeskBrandingColors({
+    this.primary,
+    this.logoUrl = '',
+    this.homeBackground,
+    this.homeGradient,
+    this.homeHeaderLight,
+  });
+
+  /// Reads `branding.light` or `branding.dark`.
+  factory LibredeskBrandingColors.fromJson(Map<String, Object?> json) {
+    final home = json.object('home_screen');
+    final background = home.object('background');
+    final start = parseHexColor(background.string('gradient_start'));
+    final end = parseHexColor(background.string('gradient_end'));
+    final gradient = background.string('type') == 'gradient';
+    return LibredeskBrandingColors(
+      primary: parseHexColor(json.object('colors').string('primary')),
+      logoUrl: json.string('logo_url').trim(),
+      homeBackground: gradient
+          ? null
+          : parseHexColor(background.string('color')),
+      homeGradient: gradient && start != null && end != null
+          ? (start, end)
+          : null,
+      homeHeaderLight: switch (home.string('header_text_color')) {
+        'white' => true,
+        'black' => false,
+        _ => null,
+      },
+    );
+  }
+
+  /// The main colour: buttons, the customer's messages, links.
+  final Color? primary;
+
+  /// The logo above the greeting, empty when there is none.
+  final String logoUrl;
+
+  /// The home screen's background, when it is one colour.
+  final Color? homeBackground;
+
+  /// The home screen's background, when it is a gradient (top, bottom).
+  final (Color, Color)? homeGradient;
+
+  /// Whether the home screen's headline is white (true) or black (false).
+  final bool? homeHeaderLight;
+}
+
+/// The inbox's look, as set in Libredesk's admin.
+@immutable
+class LibredeskBranding {
+  /// Creates a look.
+  const LibredeskBranding({
+    this.brightness,
+    this.light = const LibredeskBrandingColors(),
+    this.dark = const LibredeskBrandingColors(),
+  });
+
+  /// Reads the settings answer.
+  factory LibredeskBranding.fromJson(Map<String, Object?> json) {
+    final branding = json.object('branding');
+    return LibredeskBranding(
+      brightness: switch (json.string('theme')) {
+        'dark' => Brightness.dark,
+        'light' => Brightness.light,
+        _ => null,
+      },
+      light: LibredeskBrandingColors.fromJson(branding.object('light')),
+      dark: LibredeskBrandingColors.fromJson(branding.object('dark')),
+    );
+  }
+
+  /// Light or dark; null to follow the device.
+  final Brightness? brightness;
+
+  /// The look in light mode.
+  final LibredeskBrandingColors light;
+
+  /// The look in dark mode.
+  final LibredeskBrandingColors dark;
+
+  /// The look for [brightness].
+  LibredeskBrandingColors of(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
+}
+
+/// `#rgb` or `#rrggbb`, or null.
+Color? parseHexColor(String value) {
+  var hex = value.trim();
+  if (hex.startsWith('#')) hex = hex.substring(1);
+  if (hex.length == 3) hex = hex.split('').map((c) => '$c$c').join();
+  if (hex.length != 6) return null;
+  final rgb = int.tryParse(hex, radix: 16);
+  return rgb == null ? null : Color(0xFF000000 | rgb);
 }
 
 /// The live chat inbox's public settings.
@@ -347,6 +454,7 @@ class LibredeskSettings {
     this.fileUpload = false,
     this.users = const LibredeskAudience(),
     this.visitors = const LibredeskAudience(),
+    this.branding = const LibredeskBranding(),
   });
 
   /// Reads the settings answer.
@@ -360,6 +468,7 @@ class LibredeskSettings {
       fileUpload: json.object('features').boolean('file_upload'),
       users: LibredeskAudience.fromJson(json.object('users')),
       visitors: LibredeskAudience.fromJson(json.object('visitors')),
+      branding: LibredeskBranding.fromJson(json),
     );
   }
 
@@ -383,6 +492,9 @@ class LibredeskSettings {
 
   /// The rules for visitors.
   final LibredeskAudience visitors;
+
+  /// The look set in Libredesk's admin.
+  final LibredeskBranding branding;
 }
 
 /// A file the customer picked.

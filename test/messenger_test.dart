@@ -23,6 +23,7 @@ void main() {
     LibredeskTheme theme = const LibredeskTheme(),
     LibredeskStrings Function(Locale)? strings,
     Size size = const Size(400, 800),
+    LibredeskPresentation presentation = LibredeskPresentation.page,
   }) async {
     tester.view
       ..physicalSize = size
@@ -39,6 +40,7 @@ void main() {
         strings: strings,
         onOpenUrl: opened.add,
         pickFile: (_) => LibredeskFile(name: 'proof.pdf', bytes: Uint8List(3)),
+        presentation: presentation,
       ),
     );
     await tester.pumpWidget(
@@ -263,6 +265,57 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(LibredeskMessenger), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('a sheet over the app, inside the safe areas', (tester) async {
+    await start(tester, presentation: LibredeskPresentation.sheet);
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(find.byType(LibredeskMessenger), findsOneWidget);
+    expect(find.text('The app'), findsOneWidget); // still behind it
+    expect(
+      ModalRoute.of(tester.element(find.byType(LibredeskMessenger))),
+      isA<ModalBottomSheetRoute<void>>(),
+    );
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibredeskMessenger), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('the inbox\'s look: its colour, theme and button text', (
+    tester,
+  ) async {
+    server.settings = {
+      ...server.settings,
+      'theme': 'light',
+      'users': {
+        ...FakeLibredesk.audience(),
+        'start_conversation_button_text': 'Write to us',
+      },
+      'branding': {
+        'light': {
+          'colors': {'primary': '#3366ff'},
+          'home_screen': {
+            'header_text_color': 'black',
+            'background': {'type': 'solid', 'color': '#eef2ff'},
+          },
+        },
+        'dark': {
+          'colors': {'primary': '#ff0000'},
+        },
+      },
+    };
+    server.addConversation(subject: 'My card');
+    await start(tester, theme: const LibredeskTheme.inbox());
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('My card'));
+    expect(Theme.of(context).brightness, Brightness.light);
+    expect(Theme.of(context).colorScheme.primary, const Color(0xFF3366FF));
+    expect(find.text('Write to us'), findsOneWidget);
+    expect(find.text('New message'), findsNothing);
     await finish(tester);
   });
 
