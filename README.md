@@ -169,7 +169,7 @@ location /support/ {
 - The server sends a conversation's last 400 messages, and 200 conversations.
 - A file can be sent once the conversation exists, not with its first message.
 - Satisfaction surveys are not shown.
-- A proactive message shows only over a `MaterialApp` whose `navigatorKey` was given to `initialize`.
+- A proactive message pops up only over a `MaterialApp` whose `navigatorKey` was given to `initialize`; with `LibredeskCampaignDisplay.inMessenger` it needs none.
 
 ## What the inbox settings do
 

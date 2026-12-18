@@ -1,0 +1,13 @@
+# Repository tooling, not part of the package.
+.claude/
+.github/
+.kheona.json
+.fvmrc
+CLAUDE.md
+renovate.json
+release-please-config.json
+.release-please-manifest.json
+# Tests against a real server (need credentials); the unit tests stay.
+live/
+build/
+*.iml
