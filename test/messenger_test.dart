@@ -278,6 +278,9 @@ void main() {
       ModalRoute.of(tester.element(find.byType(LibredeskMessenger))),
       isA<ModalBottomSheetRoute<void>>(),
     );
+    // 85 % of the screen by default: the app stays in sight above it.
+    expect(tester.getSize(find.byType(LibredeskMessenger)).height, 680);
+    expect(tester.getTopLeft(find.byType(LibredeskMessenger)).dy, 120);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(LibredeskMessenger), findsNothing);
@@ -316,6 +319,41 @@ void main() {
     expect(Theme.of(context).colorScheme.primary, const Color(0xFF3366FF));
     expect(find.text('Write to us'), findsOneWidget);
     expect(find.text('New message'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('the top bar takes the home background up to the top edge', (
+    tester,
+  ) async {
+    server.settings = {
+      ...server.settings,
+      'theme': 'light',
+      'branding': {
+        'light': {
+          'home_screen': {
+            'background': {
+              'type': 'gradient',
+              'gradient_start': '#e8b868',
+              'gradient_end': '#d9a250',
+            },
+          },
+        },
+      },
+    };
+    await start(tester, theme: const LibredeskTheme.inbox());
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    final bar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(bar.backgroundColor, const Color(0xFFE8B868));
+    expect(bar.foregroundColor, const Color(0xFF09090B)); // dark on gold
+    await finish(tester);
+  });
+
+  testWidgets("the app's own look keeps its own top bar", (tester) async {
+    await start(tester);
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(tester.widget<AppBar>(find.byType(AppBar)).foregroundColor, isNull);
     await finish(tester);
   });
 

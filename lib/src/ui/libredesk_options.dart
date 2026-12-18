@@ -39,10 +39,15 @@ class LibredeskOptions {
     this.presentation = LibredeskPresentation.page,
     this.onTranscript,
     this.campaignBaseUrl,
-  });
+    this.sheetHeight = 0.85,
+  }) : assert(sheetHeight > 0 && sheetHeight <= 1);
 
   /// A page or a sheet, on a phone.
   final LibredeskPresentation presentation;
+
+  /// With [LibredeskPresentation.sheet], the share of the screen the sheet
+  /// covers, below the status bar: the app stays in sight above it.
+  final double sheetHeight;
 
   /// The look: the inbox's, set in Libredesk ([LibredeskTheme.inbox], the
   /// default), or the app's own ([LibredeskTheme]).
