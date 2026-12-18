@@ -23,7 +23,7 @@ Community Flutter SDK for Libredesk live chat. Current state only. Human entry p
 |---|---|
 | `lib/src/libredesk.dart` | `Libredesk.instance`, the Intercom-style interface |
 | `lib/src/api/` | One method per HTTP route (`LibredeskClient`), live updates (`LibredeskRealtime`), models, errors |
-| `lib/src/core/` | `LibredeskController`: session, conversations, unread count; no widget |
+| `lib/src/core/` | `LibredeskController`: session, conversations, unread count, help, forms, office hours; `LibredeskCampaignTracker`: proactive messages; no widget |
 | `lib/src/ui/` | The messenger, its theme and its words |
 | `test/fake_libredesk.dart` | A Libredesk in memory, answering as 2.10 does |
 | `live/` | The same SDK against a real server, by hand |
@@ -40,6 +40,16 @@ Community Flutter SDK for Libredesk live chat. Current state only. Human entry p
 - A message's limit (10 000) is in bytes.
 - No CORS headers on the chat API: README, "On the web".
 - The session is checked by epoch (`_epoch`): an answer for the previous customer is dropped.
+- `help`, `help/search`, `help/articles/…`, `campaigns/next`, `campaigns/event` take an optional token: without one
+  the server counts a visitor. `help` answers `data: null` when the inbox has no help center.
+- `handoff-form` and `campaigns/event` answer `true`, not an object (`_postAny`). `transcript` is `text/plain` with a
+  `Content-Disposition` filename, 403 when the inbox's transcript feature is off.
+- `browser_key` and `session_key` must be UUIDs. A reply to a proactive message (`conversations/init` with
+  `delivery_id` + `browser_key`) is taken only after `displayed` was reported, and `displayed` fails (409) after a
+  minute: the SDK reports it before showing the message, and drops the message if that fails.
+- `default_business_hours_id` is left out of the settings when unset (omitempty): office hours then show only for a
+  conversation whose team carries business hours.
+- `LibredeskErrorKind` is not extended (a new value breaks apps' exhaustive switches): 404 and 409 are `invalidRequest`.
 
 ## Releases
 
@@ -48,4 +58,6 @@ release-please: one `vX.Y.Z` tag per release. Not on pub.dev yet.
 
 ## Open items
 
-- Help center (`/widget/chat/help`), satisfaction surveys, pre-chat forms: not built.
+- Satisfaction surveys (CSAT): not built.
+- `live/live_test.dart` not run against a server with a help center, forms, office hours or proactive messages:
+  the new routes are checked against `test/fake_libredesk.dart` only.

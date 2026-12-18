@@ -1,7 +1,12 @@
 # libredesk_flutter
 
 An in-app messenger for [Libredesk](https://libredesk.io) live chat, for iOS, Android and web: conversations,
-attachments, live replies, unread counts. Written in Dart only, with an interface modelled on Intercom's Flutter SDK.
+attachments, live replies, unread counts, the inbox's home cards and help center, pre-chat and handoff forms, quick
+replies, office hours, transcripts and proactive messages. Written in Dart only, with an interface modelled on
+Intercom's Flutter SDK.
+
+**The inbox's settings drive it.** What support sets on the live chat inbox in Libredesk changes the messenger at its
+next opening, with no app release: see [What the inbox's settings do](#what-the-inbox-settings-do).
 
 Community project, not affiliated with Libredesk. Tested with Libredesk 2.10.
 
@@ -70,7 +75,9 @@ Call `logout()` when your user signs out.
 | `setThemeMode` | the same, with Flutter's `ThemeMode` |
 | `sendTokenToIntercom` | your own push service, see below |
 | `isIntercomPush`, `handlePush` | `isLibredeskPush`, `handlePush` |
-| Help center, articles, carousels, surveys, tickets, events | not available |
+| Help center, articles | built in, from the inbox's help center |
+| `logEvent` | `trackEvent`, with `trackScreen`, for proactive messages |
+| Carousels, surveys, tickets | not available |
 
 Every call that reaches the server throws a `LibredeskException`, with a `kind` to branch on.
 
@@ -92,14 +99,36 @@ options: LibredeskOptions(
   ),
   strings: (locale) => LibredeskStrings.forLocale(locale), // English and French are built in
   pickFile: (context) async { /* your file picker; without it, no attachment button */ },
-  onOpenUrl: (uri) { /* the browser by default */ },
+  onOpenUrl: (uri) { /* the browser by default; also the home screen's links */ },
+  onTranscript: (context, transcript) { /* save or share transcript.bytes; copied to the clipboard by default */ },
+  campaignBaseUrl: Uri.parse('https://app.example.com/'), // where trackScreen's paths live
   presentation: LibredeskPresentation.sheet, // a sheet over the app; a full-screen page by default
 ),
 ```
 
+The built-in words follow the inbox's language (English or French, else the device's); your own `strings` always win.
+A custom `scaffold` gets `page.subtitle` (office hours) and `page.actions` (help, transcript) to draw in its bar; the new
+icons are in `LibredeskTheme.icons` and the outline colour in `borderColor`.
+
 With `LibredeskTheme(...)`, anything left out comes from your `ThemeData`. A wide window (700 points and more) always
 gets a panel in the middle. To embed the messenger in a page of your own, use the `LibredeskMessenger`
 widget. To draw everything yourself, use `LibredeskController`, which the built-in screens are made of.
+
+## Proactive messages
+
+Libredesk's proactive messages (Live chat → Proactive messages) work for customers and visitors. Tell the SDK where the
+customer is, and what happens:
+
+```dart
+Libredesk.instance.trackScreen('cards');        // https://app.example.com/cards
+Libredesk.instance.trackEvent('card_locked');   // a campaign set on this event may show
+```
+
+Nothing is asked before the first call, nor while nobody is signed in, the messenger is open, something is unread or
+the inbox has no proactive message on. Time counts while the app is in front, after the inbox's delay; then the SDK
+asks again after 2, 4, 8… up to 60 seconds on the same screen. A message shows over the app (sender, picture, text);
+a tap opens the messenger to answer it, the cross closes it. Pass a `campaignKeyStore` to `initialize` to keep this
+installation's key between launches, so a message shown once is not shown again; sign-out makes a new one.
 
 ## Push notifications
 
@@ -131,7 +160,35 @@ location /support/ {
 
 - The server sends a conversation's last 400 messages, and 200 conversations.
 - A file can be sent once the conversation exists, not with its first message.
-- Pre-chat forms, satisfaction surveys, proactive messages and office hours are not shown.
+- Satisfaction surveys are not shown.
+- A proactive message shows only over a `MaterialApp` whose `navigatorKey` was given to `initialize`.
+
+## What the inbox settings do
+
+| Inbox setting | What the messenger does |
+|---|---|
+| Colours, light/dark, logo, home background (colour, gradient, picture), fade | the look with `LibredeskTheme.inbox()` |
+| Greeting, introduction (`{{ .FirstName }}` fields filled) | the home screen's header |
+| Home apps: announcements, external links | cards on the home screen; a link opens through `onOpenUrl` |
+| Home apps: help center | a search card with the featured articles |
+| Help center, per audience *tab* | a help button on the home screen: search, collections, articles |
+| Chat introduction, notice banner | at the top of a conversation |
+| Allow start conversation, prevent multiple conversations | the "new message" button |
+| Prevent reply to closed conversation | no composer in a closed conversation |
+| Start conversation button text | the button's text |
+| Quick replies | chips that send their text, in a new conversation |
+| Direct to conversation (per audience, else the inbox's) | opens on the last conversation, or a new one |
+| Pre-chat form, per-audience overrides | asked before the first message; name, email and phone left out for a signed-in customer |
+| Pre-chat form *handoff only* | the handoff form, when an AI assistant hands over |
+| Reply expectation, office hours in chat, after assignment | under the conversation's title: when support is back, or how long a reply takes |
+| Features: file upload, emoji, transcript | the attachment button (with `pickFile`), an emoji panel, a transcript button |
+| Show powered by | "Powered by Libredesk" under the conversation |
+| Language, fallback language | the built-in words and the help center's language; the app's `strings` win |
+| Proactive messages, campaign delay | with `trackScreen` / `trackEvent`, see above |
+| AI assistant's suggested replies | chips under its last message |
+| Launcher (position, logo, spacing), widget's own colours | none: the app places `LibredeskLauncher` itself |
+| Trusted domains, blocked IPs | none: they check a web page's origin and address, which an app has not |
+| Session duration, conversation continuity | none: the app's token decides the session, and Libredesk's emails cover continuity |
 
 ## Try it
 
