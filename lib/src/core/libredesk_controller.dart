@@ -3,6 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/business_hours.dart';
+import '../api/campaign_models.dart';
+import '../api/form_models.dart';
+import '../api/help_models.dart';
 import '../api/libredesk_client.dart';
 import '../api/libredesk_exception.dart';
 import '../api/libredesk_realtime.dart';
@@ -63,6 +67,10 @@ class LibredeskController extends ChangeNotifier {
   LibredeskSettings? _settings;
   List<LibredeskConversation> _conversations = const [];
   final _threads = <String, List<LibredeskMessage>>{};
+  final _hours = <String, ({int? id, int? offset})>{};
+  LibredeskHelpCenter? _help;
+  Future<LibredeskHelpCenter?>? _loadingHelp;
+  LibredeskCampaignDelivery? _pendingCampaign;
   final _typing = <String, Timer>{};
   String? _jwt;
   LibredeskUserJwtProvider? _jwtProvider;
@@ -128,6 +136,75 @@ class LibredeskController extends ChangeNotifier {
   /// Whether [uuid] still takes messages.
   bool canReply(String uuid) =>
       audience.canReplyToClosed || !(conversation(uuid)?.isClosed ?? false);
+
+  /// Whether the inbox's rules for visitors apply: anyone not identified by
+  /// a user token.
+  bool get isVisitor => _identity != LibredeskIdentity.user;
+
+  /// Whether the server knows the customer already: an identified customer,
+  /// or a visitor after their first message.
+  bool get hasSession =>
+      _session != null || _identity == LibredeskIdentity.user;
+
+  /// Whether the app is in front.
+  bool get isForeground => _foreground;
+
+  /// The fields to ask before a new conversation's first message; empty when
+  /// there is no pre-chat form for this customer. Someone the server knows
+  /// already is not asked for their name, email or phone again.
+  List<LibredeskFormField> get preChatFields {
+    final form = (_settings ?? const LibredeskSettings()).preChatForm.resolve(
+      visitor: isVisitor,
+    );
+    if (!form.enabled || form.handoffOnly) return const [];
+    return hasSession ? form.withoutDefaultFields() : form.fields;
+  }
+
+  /// The pre-chat form's title for this customer.
+  String get preChatTitle => (_settings ?? const LibredeskSettings())
+      .preChatForm
+      .resolve(visitor: isVisitor)
+      .title;
+
+  /// The form the AI assistant asks before handing over to a person; null
+  /// when the inbox has none.
+  LibredeskForm? get handoffForm {
+    final form = (_settings ?? const LibredeskSettings()).preChatForm.resolve(
+      visitor: isVisitor,
+    );
+    return form.enabled && form.handoffOnly && form.fields.isNotEmpty
+        ? form
+        : null;
+  }
+
+  /// The opening hours that apply to [uuid], or to a new conversation when
+  /// null, and whether support is open at [now]. Null when the inbox does not
+  /// show office hours.
+  (LibredeskBusinessHours, LibredeskOfficeStatus)? officeHours(
+    String? uuid, {
+    DateTime? now,
+  }) {
+    final settings = _settings;
+    if (settings == null || uuid == null) return null;
+    final known = _hours[uuid];
+    final hours = settings.hoursFor(known?.id);
+    if (hours == null) return null;
+    final offset = known?.offset ?? settings.workingHoursUtcOffset ?? 0;
+    final at = now ?? DateTime.now();
+    final open = hours.isOpen(at, utcOffsetMinutes: offset);
+    return (
+      hours,
+      LibredeskOfficeStatus(
+        isOpen: open,
+        nextOpening: open
+            ? null
+            : hours.nextOpening(at, utcOffsetMinutes: offset),
+      ),
+    );
+  }
+
+  /// The help center, once [loadHelp] found one for this customer.
+  LibredeskHelpCenter? get helpCenter => _help;
 
   // ---------------------------------------------------------------- identity
 
@@ -215,6 +292,10 @@ class LibredeskController extends ChangeNotifier {
     _providing = null;
     _conversations = const [];
     _threads.clear();
+    _hours.clear();
+    _help = null;
+    _loadingHelp = null;
+    _pendingCampaign = null;
     for (final timer in _typing.values) {
       timer.cancel();
     }
@@ -224,6 +305,17 @@ class LibredeskController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------ conversations
+
+  /// Reads the inbox's settings, even before anyone signs in.
+  Future<LibredeskSettings> loadSettings() async {
+    final epoch = _epoch;
+    final fresh = await client.settings();
+    if (epoch == _epoch) {
+      _settings = fresh;
+      _changed();
+    }
+    return fresh;
+  }
 
   /// Reads the conversations again, and the inbox's settings unless
   /// [settings] is false.
@@ -266,6 +358,7 @@ class LibredeskController extends ChangeNotifier {
               message.createdAt.isAfter(newest)),
     );
     _threads[uuid] = [...thread.messages, ...extra];
+    _noteHours(uuid, thread);
     _putConversation(thread.conversation);
     _changed();
     if (_visible == uuid) await markSeen(uuid);
@@ -298,17 +391,26 @@ class LibredeskController extends ChangeNotifier {
   }
 
   /// Starts a conversation with [text] and returns its id.
-  Future<String> startConversation(String text) async {
+  ///
+  /// [formData] is the pre-chat form's answers. While a proactive message is
+  /// open ([pendingCampaign]), [text] replies to it.
+  Future<String> startConversation(
+    String text, {
+    Map<String, Object>? formData,
+  }) async {
     final epoch = _epoch;
-    final (LibredeskThread, LibredeskSession?) result;
-    if (_session == null && _identity == LibredeskIdentity.visitor) {
-      result = await client.startConversation(null, text);
-    } else {
-      result = await _authorized(
-        (token) => client.startConversation(token, text),
-      );
-    }
-    final (thread, session) = result;
+    final campaign = _pendingCampaign;
+    final browserKey = campaignBrowserKey;
+    final reply = campaign != null && browserKey != null;
+    final (thread, session) = await _optionallyAuthorized(
+      (token) => client.startConversation(
+        token,
+        text,
+        formData: formData,
+        campaignDeliveryId: reply ? campaign.id : null,
+        browserKey: reply ? browserKey : null,
+      ),
+    );
     _ensure(epoch);
     if (session != null) {
       _session = session;
@@ -316,10 +418,135 @@ class LibredeskController extends ChangeNotifier {
       _ensure(epoch);
     }
     final uuid = thread.conversation.uuid;
+    if (identical(_pendingCampaign, campaign)) _pendingCampaign = null;
     _threads[uuid] = thread.messages;
+    _noteHours(uuid, thread);
     _putConversation(thread.conversation);
     _changed();
     return uuid;
+  }
+
+  /// Sends the handoff form's answers for [uuid]; the AI assistant then
+  /// passes the conversation to a person.
+  Future<void> submitHandoffForm(
+    String uuid,
+    Map<String, Object> formData,
+  ) async {
+    final epoch = _epoch;
+    await _authorized(
+      (token) => client.submitHandoffForm(token, uuid, formData),
+    );
+    if (epoch != _epoch) return;
+    final thread = _threads[uuid];
+    if (thread != null) {
+      _threads[uuid] = [
+        for (final message in thread)
+          message.handoffFormPending ? message.withHandoffFormDone() : message,
+      ];
+    }
+    _changed();
+  }
+
+  /// [uuid]'s transcript, when the inbox offers transcripts.
+  Future<LibredeskTranscript> transcript(String uuid) =>
+      _authorized((token) => client.transcript(token, uuid));
+
+  // --------------------------------------------------------------------- help
+
+  /// Reads the help center for this customer, once; null when the inbox shows
+  /// them none. [locale] and [fallbackLocale] pick its language.
+  Future<LibredeskHelpCenter?> loadHelp({
+    String? locale,
+    String? fallbackLocale,
+    bool again = false,
+  }) {
+    if (!again && _help != null) return Future.value(_help);
+    return _loadingHelp ??= _readHelp(locale, fallbackLocale);
+  }
+
+  Future<LibredeskHelpCenter?> _readHelp(
+    String? locale,
+    String? fallbackLocale,
+  ) async {
+    final epoch = _epoch;
+    try {
+      final settings = _settings ?? await loadSettings();
+      if (!settings.hasHelp) return null;
+      final help = await _optionallyAuthorized(
+        (token) => client.help(
+          token: token,
+          locale: locale,
+          fallbackLocale: fallbackLocale,
+        ),
+      );
+      if (epoch != _epoch) return null;
+      _help = help;
+      _changed();
+      return help;
+    } finally {
+      if (epoch == _epoch) _loadingHelp = null;
+    }
+  }
+
+  /// The help center's articles matching [query].
+  Future<List<LibredeskArticle>> searchHelp(String query, {String? locale}) =>
+      _optionallyAuthorized(
+        (token) => client.searchHelp(
+          query,
+          token: token,
+          locale: locale ?? _help?.locale,
+        ),
+      );
+
+  /// One article of the help center, with its text.
+  Future<LibredeskArticle> article(String slug, {String? locale}) =>
+      _optionallyAuthorized(
+        (token) =>
+            client.article(slug, token: token, locale: locale ?? _help?.locale),
+      );
+
+  // ---------------------------------------------------------------- campaigns
+
+  /// The proactive message the customer opened and may answer; the next
+  /// [startConversation] replies to it.
+  LibredeskCampaignDelivery? get pendingCampaign => _pendingCampaign;
+
+  /// This installation's key for proactive messages (a UUID), set by the
+  /// SDK; a reply to one needs it.
+  String? campaignBrowserKey;
+
+  /// Asks Libredesk whether a proactive message should show now.
+  Future<LibredeskCampaignDelivery?> nextCampaign(
+    LibredeskCampaignContext context,
+  ) => _optionallyAuthorized((token) => client.nextCampaign(token, context));
+
+  /// Says what the customer did with [delivery]. Opening it makes it the
+  /// [pendingCampaign].
+  Future<void> reportCampaign(
+    LibredeskCampaignDelivery delivery,
+    LibredeskCampaignEvent event,
+  ) async {
+    if (event == LibredeskCampaignEvent.opened) {
+      _pendingCampaign = delivery;
+      _changed();
+    }
+    final key = campaignBrowserKey;
+    if (key == null) return;
+    await _optionallyAuthorized(
+      (token) => client.campaignEvent(
+        token,
+        deliveryId: delivery.id,
+        browserKey: key,
+        event: event,
+      ),
+    );
+  }
+
+  /// Forgets the open proactive message, left without an answer.
+  void abandonCampaign() {
+    if (_pendingCampaign == null) return;
+    _pendingCampaign = null;
+    _changed();
   }
 
   /// Sends [text]. It shows at once; a failure leaves it there as
@@ -501,6 +728,24 @@ class LibredeskController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /// Runs [call] with the session token when there is one, or with none for
+  /// a visitor the server does not know yet.
+  Future<T> _optionallyAuthorized<T>(Future<T> Function(String? token) call) =>
+      _session == null && _identity == LibredeskIdentity.visitor
+      ? call(null)
+      : _authorized(call);
+
+  void _noteHours(String uuid, LibredeskThread thread) {
+    if (thread.businessHoursId == null &&
+        thread.workingHoursUtcOffset == null) {
+      return;
+    }
+    _hours[uuid] = (
+      id: thread.businessHoursId,
+      offset: thread.workingHoursUtcOffset,
+    );
+  }
 
   /// Runs [call] with the session token, once more after a renewal when the
   /// server refuses it.

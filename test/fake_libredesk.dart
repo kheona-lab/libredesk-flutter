@@ -32,6 +32,29 @@ class FakeLibredesk {
     'visitors': _audience(),
   };
 
+  /// The `chat/help` answer; null: the inbox shows no help center.
+  Map<String, Object?>? help;
+
+  /// Articles by slug, for `help/articles` and `help/search`.
+  final articles = <String, Map<String, Object?>>{};
+
+  /// The next `campaigns/next` answers, in order; none left: null.
+  final campaigns = <Map<String, Object?>>[];
+
+  /// Every `campaigns/next` body, `campaigns/event` body, `init` body and
+  /// `handoff-form` body received.
+  final campaignContexts = <Map<String, Object?>>[];
+  final campaignEvents = <Map<String, Object?>>[];
+  final initBodies = <Map<String, Object?>>[];
+  final handoffForms = <Map<String, Object?>>[];
+
+  /// Who asked for help or a campaign: `visitor` without a session, else the
+  /// session token.
+  final optionalCallers = <String>[];
+
+  /// More keys for a conversation's answer, such as `business_hours_id`.
+  final threadExtras = <String, Map<String, Object?>>{};
+
   /// Set to answer a path (by suffix) with an error status.
   final failures = <String, int>{};
 
@@ -184,6 +207,12 @@ class FakeLibredesk {
     }
 
     final token = request.headers['Authorization']?.replaceFirst('Bearer ', '');
+    if (path.startsWith('/chat/help') || path.startsWith('/chat/campaigns')) {
+      if (token != null && !sessions.contains(token)) return _error(401);
+      optionalCallers.add(token ?? 'visitor');
+      return _optional(path, request.url, json);
+    }
+    if (path == '/chat/conversations/init') initBodies.add(json);
     if (path == '/chat/conversations/init' && token == null) {
       return _ok({
         ..._start('${json['message']}'),
@@ -227,12 +256,61 @@ class FakeLibredesk {
     if (conversation == null) return _error(404);
     switch (parts.elementAtOrNull(4)) {
       case null:
-        return _ok({'conversation': conversation, 'messages': messages[uuid]});
+        return _ok({
+          'conversation': conversation,
+          'messages': messages[uuid],
+          ...?threadExtras[uuid],
+        });
       case 'message':
         return _ok(addMessage(uuid, '${json['message']}'));
       case 'update-last-seen':
         conversation['unread_message_count'] = 0;
         return _ok(true);
+      case 'handoff-form':
+        handoffForms.add(json);
+        return _ok(true);
+      case 'transcript':
+        if (settings['features'] case {'transcript': true}) {
+          return http.Response.bytes(
+            utf8.encode('Conversation $uuid\nSam: Hello'),
+            200,
+            headers: {
+              'content-type': 'text/plain; charset=utf-8',
+              'content-disposition': 'attachment; filename=transcript-42.txt',
+            },
+          );
+        }
+        return _error(403);
+    }
+    return _error(404);
+  }
+
+  Future<http.Response> _optional(
+    String path,
+    Uri url,
+    Map<String, Object?> json,
+  ) async {
+    switch (path) {
+      case '/chat/help':
+        return _ok(help);
+      case '/chat/help/search':
+        final query = url.queryParameters['q']!.toLowerCase();
+        return _ok([
+          for (final article in articles.values)
+            if ('${article['title']}'.toLowerCase().contains(query))
+              {...article, 'content': ''},
+        ]);
+      case '/chat/campaigns/next':
+        campaignContexts.add(json);
+        return _ok(campaigns.isEmpty ? null : campaigns.removeAt(0));
+      case '/chat/campaigns/event':
+        campaignEvents.add(json);
+        return _ok(true);
+    }
+    if (path.startsWith('/chat/help/articles/')) {
+      final slug = Uri.decodeComponent(path.split('/').last);
+      final article = articles[slug];
+      return article == null ? _error(404) : _ok(article);
     }
     return _error(404);
   }

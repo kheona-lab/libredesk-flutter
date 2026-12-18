@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
+import 'campaign_models.dart';
+import 'help_models.dart';
 import 'json.dart';
 import 'libredesk_exception.dart';
 import 'models.dart';
@@ -85,12 +87,23 @@ class LibredeskClient {
 
   /// Starts a conversation. Without a [token] the server creates a visitor
   /// and returns their session too.
+  ///
+  /// [formData] is the pre-chat form's answers. With a [campaignDeliveryId]
+  /// and its [browserKey], the message replies to a proactive message.
   Future<(LibredeskThread, LibredeskSession?)> startConversation(
     String? token,
-    String message,
-  ) async {
+    String message, {
+    Map<String, Object>? formData,
+    String? campaignDeliveryId,
+    String? browserKey,
+  }) async {
     final data = await _post('/chat/conversations/init', token, {
       'message': message,
+      if (formData != null && formData.isNotEmpty) 'form_data': formData,
+      if (campaignDeliveryId != null) ...{
+        'delivery_id': campaignDeliveryId,
+        'browser_key': browserKey,
+      },
     });
     return (
       LibredeskThread.fromJson(data),
@@ -132,6 +145,115 @@ class LibredeskClient {
     );
   }
 
+  /// Sends the handoff form's answers: the AI assistant then passes the
+  /// conversation to a person.
+  Future<void> submitHandoffForm(
+    String token,
+    String uuid,
+    Map<String, Object> formData,
+  ) => _postAny('/chat/conversations/$uuid/handoff-form', token, {
+    'form_data': formData,
+  });
+
+  /// A conversation's transcript, as plain text.
+  Future<LibredeskTranscript> transcript(String token, String uuid) async {
+    final response = await _raw(
+      _request('GET', '/chat/conversations/$uuid/transcript', token)
+        ..headers['Accept'] = 'text/plain',
+    );
+    final disposition = response.headers['content-disposition'] ?? '';
+    final name = RegExp(
+      r'filename="?([^";]+)"?',
+    ).firstMatch(disposition)?.group(1);
+    return LibredeskTranscript(
+      conversationUuid: uuid,
+      fileName: name ?? 'transcript-$uuid.txt',
+      bytes: response.bodyBytes,
+    );
+  }
+
+  /// The help center for this customer, or null when the inbox shows them
+  /// none. [token] says who they are; a visitor without a session has none.
+  Future<LibredeskHelpCenter?> help({
+    String? token,
+    String? locale,
+    String? fallbackLocale,
+  }) async {
+    final data = await _send(
+      _request('GET', '/chat/help', token, {
+        'locale': ?locale,
+        'fallback_locale': ?fallbackLocale,
+      }),
+    );
+    return data == null
+        ? null
+        : LibredeskHelpCenter.fromJson(asObject(data, 'help'));
+  }
+
+  /// The articles matching [query].
+  Future<List<LibredeskArticle>> searchHelp(
+    String query, {
+    String? token,
+    String? locale,
+  }) async {
+    final data = await _send(
+      _request('GET', '/chat/help/search', token, {
+        'q': query,
+        'locale': ?locale,
+      }),
+    );
+    return [
+      for (final item in asObjects(data, 'articles'))
+        LibredeskArticle.fromJson(item),
+    ];
+  }
+
+  /// One article, with its text.
+  Future<LibredeskArticle> article(
+    String slug, {
+    String? token,
+    String? locale,
+  }) async => LibredeskArticle.fromJson(
+    asObject(
+      await _send(
+        _request(
+          'GET',
+          '/chat/help/articles/${Uri.encodeComponent(slug)}',
+          token,
+          {'locale': ?locale},
+        ),
+      ),
+      'article',
+    ),
+  );
+
+  /// The proactive message to show now, or null.
+  Future<LibredeskCampaignDelivery?> nextCampaign(
+    String? token,
+    LibredeskCampaignContext context,
+  ) async {
+    final data = await _send(
+      _request('POST', '/chat/campaigns/next', token)
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(context.toJson()),
+    );
+    return data == null
+        ? null
+        : LibredeskCampaignDelivery.fromJson(asObject(data, 'delivery'));
+  }
+
+  /// Says what the customer did with a proactive message.
+  Future<void> campaignEvent(
+    String? token, {
+    required String deliveryId,
+    required String browserKey,
+    required LibredeskCampaignEvent event,
+  }) => _postAny('/chat/campaigns/event', token, {
+    'delivery_id': deliveryId,
+    'browser_key': browserKey,
+    'event': event.name,
+  });
+
   /// Marks everything in the conversation as seen by the customer.
   Future<void> markSeen(String token, String uuid) => _send(
     _request('POST', '/chat/conversations/$uuid/update-last-seen', token),
@@ -168,24 +290,45 @@ class LibredeskClient {
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
-  http.Request _request(String method, String path, String? token) =>
-      http.Request(method, _url('/api/v1/widget$path'))
-        ..headers.addAll(_headers(token));
+  http.Request _request(
+    String method,
+    String path,
+    String? token, [
+    Map<String, String>? query,
+  ]) {
+    final url = _url('/api/v1/widget$path');
+    return http.Request(
+      method,
+      query == null || query.isEmpty
+          ? url
+          : url.replace(queryParameters: query),
+    )..headers.addAll(_headers(token));
+  }
 
   Future<Json> _get(String path, String? token) async =>
       asObject(await _send(_request('GET', path, token)), 'answer');
 
-  Future<Json> _post(String path, String? token, Json body) async => asObject(
-    await _send(
-      _request('POST', path, token)
-        ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode(body),
-    ),
-    'answer',
+  Future<Json> _post(String path, String? token, Json body) async =>
+      asObject(await _postAny(path, token, body), 'answer');
+
+  /// Posts [body] and returns `data`, whatever it is (often `true`).
+  Future<Object?> _postAny(String path, String? token, Json body) => _send(
+    _request('POST', path, token)
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode(body),
   );
 
   /// Sends [request] and returns the envelope's `data`.
   Future<Object?> _send(http.BaseRequest request, {Duration? timeout}) async {
+    final response = await _raw(request, timeout: timeout);
+    return asObject(_decode(response), 'answer')['data'];
+  }
+
+  /// Sends [request] and returns a successful answer as it is.
+  Future<http.Response> _raw(
+    http.BaseRequest request, {
+    Duration? timeout,
+  }) async {
     final http.Response response;
     try {
       response = await _http
@@ -198,21 +341,24 @@ class LibredeskClient {
       // SocketException, ClientException, HandshakeException: no answer.
       throw LibredeskException(LibredeskErrorKind.network, message: '$error');
     }
-    Object? body;
-    try {
-      body = jsonDecode(utf8.decode(response.bodyBytes));
-    } on FormatException {
-      body = null;
-    }
     final status = response.statusCode;
     if (status < 200 || status >= 300) {
+      final body = _decode(response);
       throw LibredeskException(
         _kind(status),
         statusCode: status,
         message: body is Json ? body.string('message') : null,
       );
     }
-    return asObject(body, 'answer')['data'];
+    return response;
+  }
+
+  static Object? _decode(http.Response response) {
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      return null;
+    }
   }
 
   static LibredeskErrorKind _kind(int status) => switch (status) {

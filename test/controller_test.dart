@@ -417,4 +417,290 @@ void main() {
     await controller.refresh();
     expect(controller.canStartConversation, isFalse);
   });
+  group('audience rules', () {
+    test('visitors and identified customers follow their own rules', () async {
+      server.settings['users'] = FakeLibredesk.audience(closed: true);
+      server.settings['visitors'] = FakeLibredesk.audience(start: false);
+      await controller.loginUnidentifiedUser();
+      expect(controller.isVisitor, isTrue);
+      expect(controller.canStartConversation, isFalse);
+      await signIn();
+      expect(controller.isVisitor, isFalse);
+      expect(controller.canStartConversation, isTrue);
+      final uuid = '${server.addConversation(status: 'Closed')['uuid']}';
+      await controller.refresh();
+      expect(controller.canReply(uuid), isFalse);
+    });
+
+    test('nobody signed in can start nothing', () async {
+      await controller.loadSettings();
+      expect(controller.settings, isNotNull);
+      expect(controller.canStartConversation, isFalse);
+    });
+  });
+
+  group('pre-chat form', () {
+    Map<String, Object?> field(String key, {bool isDefault = false}) => {
+      'key': key,
+      'type': key == 'email' ? 'email' : 'text',
+      'label': key,
+      'enabled': true,
+      'required': true,
+      'is_default': isDefault,
+    };
+
+    setUp(() {
+      server.settings['prechat_form'] = {
+        'enabled': true,
+        'title': 'About you',
+        'fields': [
+          field('name', isDefault: true),
+          field('email', isDefault: true),
+          field('order_ref'),
+        ],
+      };
+    });
+
+    test('a new visitor fills every field', () async {
+      await controller.loginUnidentifiedUser();
+      expect(controller.preChatTitle, 'About you');
+      expect(controller.preChatFields.map((field) => field.key), [
+        'name',
+        'email',
+        'order_ref',
+      ]);
+      await controller.startConversation(
+        'Hello',
+        formData: {'name': 'Ada', 'email': 'ada@example.com'},
+      );
+      expect(server.initBodies.single['form_data'], {
+        'name': 'Ada',
+        'email': 'ada@example.com',
+      });
+      // Known now: not asked for their name again.
+      expect(controller.preChatFields.single.key, 'order_ref');
+    });
+
+    test('an identified customer is not asked who they are', () async {
+      await signIn();
+      expect(controller.preChatFields.single.key, 'order_ref');
+    });
+
+    test('off for an audience, or kept for the handoff', () async {
+      server.settings['prechat_form'] = {
+        ...server.settings['prechat_form']! as Map<String, Object?>,
+        'users': {'enabled': false},
+      };
+      await signIn();
+      expect(controller.preChatFields, isEmpty);
+      expect(controller.handoffForm, isNull);
+      server.settings['prechat_form'] = {
+        ...server.settings['prechat_form']! as Map<String, Object?>,
+        'users': null,
+        'handoff_only': true,
+      };
+      await controller.refresh();
+      expect(controller.preChatFields, isEmpty);
+      expect(controller.handoffForm?.fields, hasLength(3));
+    });
+
+    test('the handoff form goes, and the assistant stops waiting', () async {
+      await signIn();
+      final uuid = '${server.addConversation()['uuid']}';
+      final message = server.addMessage(uuid, 'Before I pass you on…');
+      message['meta'] = {'handoff_form_pending': true};
+      await controller.refresh();
+      controller.enterConversation(uuid);
+      await controller.openConversation(uuid);
+      await settle();
+      expect(controller.messages(uuid)!.last.handoffFormPending, isTrue);
+      await controller.submitHandoffForm(uuid, {'email': 'ada@example.com'});
+      expect(server.handoffForms.single, {
+        'form_data': {'email': 'ada@example.com'},
+      });
+      expect(controller.messages(uuid)!.last.handoffFormPending, isFalse);
+    });
+  });
+
+  group('office hours', () {
+    setUp(() {
+      server.settings
+        ..['show_office_hours_in_chat'] = true
+        ..['show_office_hours_after_assignment'] = true
+        ..['default_business_hours_id'] = 1
+        ..['working_hours_utc_offset'] = 0
+        ..['business_hours'] = [
+          {
+            'id': 1,
+            'hours': {
+              'Monday': {'open': '09:00', 'close': '17:00'},
+            },
+          },
+          {'id': 2, 'is_always_open': true},
+        ];
+    });
+
+    final monday9 = DateTime.utc(2026, 12, 14, 9);
+    final sunday = DateTime.utc(2026, 12, 13, 12);
+
+    test('the default hours, then the team’s once assigned', () async {
+      await signIn();
+      final uuid = '${server.addConversation()['uuid']}';
+      await controller.refresh();
+      await controller.openConversation(uuid);
+      final (hours, status) = controller.officeHours(uuid, now: sunday)!;
+      expect(hours.id, 1);
+      expect(status.isOpen, isFalse);
+      expect(status.nextOpening, DateTime.utc(2026, 12, 14, 9));
+      expect(controller.officeHours(uuid, now: monday9)!.$2.isOpen, isTrue);
+      server.threadExtras[uuid] = {
+        'business_hours_id': 2,
+        'working_hours_utc_offset': 60,
+      };
+      await controller.openConversation(uuid);
+      final (team, open) = controller.officeHours(uuid, now: sunday)!;
+      expect(team.id, 2);
+      expect(open.isOpen, isTrue);
+    });
+
+    test('nothing for a new conversation, or when not shown', () async {
+      await signIn();
+      expect(controller.officeHours(null), isNull);
+      final uuid = '${server.addConversation()['uuid']}';
+      server.settings['show_office_hours_in_chat'] = false;
+      await controller.refresh();
+      expect(controller.officeHours(uuid), isNull);
+    });
+  });
+
+  group('transcript', () {
+    test('reads it with the session', () async {
+      server.settings['features'] = {'transcript': true};
+      await signIn();
+      final uuid = '${server.addConversation()['uuid']}';
+      final transcript = await controller.transcript(uuid);
+      expect(transcript.text, contains('Sam: Hello'));
+    });
+  });
+
+  group('help center', () {
+    setUp(() {
+      server.settings['help'] = {
+        'help_center_id': 1,
+        'users': {'tab': true},
+        'visitors': {'tab': false},
+      };
+      server.help = {
+        'name': 'Help',
+        'locale': 'en',
+        'audience': {'tab': true},
+        'tree': [
+          {
+            'id': 1,
+            'name': 'Cards',
+            'articles': [
+              {'id': 2, 'slug': 'lost', 'title': 'Lost card'},
+            ],
+          },
+        ],
+      };
+      server.articles['lost'] = {
+        'id': 2,
+        'slug': 'lost',
+        'title': 'Lost card',
+        'content': '<p>Lock it.</p>',
+      };
+    });
+
+    test('a visitor asks without a session, a customer with', () async {
+      await controller.loginUnidentifiedUser();
+      expect((await controller.loadHelp())!.hasArticles, isTrue);
+      expect(server.optionalCallers, ['visitor']);
+      await signIn();
+      expect(controller.helpCenter, isNull); // read again for them
+      await controller.loadHelp();
+      expect(server.optionalCallers.last, startsWith('session-'));
+    });
+
+    test('read once, searched and opened', () async {
+      await signIn();
+      await Future.wait([controller.loadHelp(), controller.loadHelp()]);
+      await controller.loadHelp();
+      expect(server.paths.where((path) => path == '/chat/help'), hasLength(1));
+      expect((await controller.searchHelp('lost')).single.slug, 'lost');
+      expect(server.requests.last.url.queryParameters['locale'], 'en');
+      expect((await controller.article('lost')).content, '<p>Lock it.</p>');
+    });
+
+    test('no help center on the inbox: nothing asked', () async {
+      server.settings['help'] = {'help_center_id': 0};
+      await signIn();
+      expect(await controller.loadHelp(), isNull);
+      expect(server.paths, isNot(contains('/chat/help')));
+    });
+  });
+
+  group('campaigns', () {
+    const context = LibredeskCampaignContext(
+      url: 'https://app.example.com/cards',
+      browserKey: '11111111-1111-4111-8111-111111111111',
+      sessionKey: '22222222-2222-4222-8222-222222222222',
+    );
+    final delivery = {
+      'id': '33333333-3333-4333-8333-333333333333',
+      'campaign_id': 'c',
+      'snapshot': {'message': 'Need a hand with your card?', 'sender': 'Ada'},
+    };
+
+    test('a visitor without a session asks without one', () async {
+      await controller.loginUnidentifiedUser();
+      server.campaigns.add(delivery);
+      final found = await controller.nextCampaign(context);
+      expect(found!.sender, 'Ada');
+      expect(server.optionalCallers.single, 'visitor');
+    });
+
+    test('a reply names the delivery and opens the conversation', () async {
+      await signIn();
+      controller.campaignBrowserKey = context.browserKey;
+      server.campaigns.add(delivery);
+      final found = (await controller.nextCampaign(context))!;
+      expect(server.optionalCallers.single, startsWith('session-'));
+      await controller.reportCampaign(found, LibredeskCampaignEvent.displayed);
+      await controller.reportCampaign(found, LibredeskCampaignEvent.opened);
+      expect(controller.pendingCampaign, same(found));
+      expect(server.campaignEvents.map((event) => event['event']), [
+        'displayed',
+        'opened',
+      ]);
+      final uuid = await controller.startConversation('Yes please');
+      expect(server.initBodies.single, {
+        'message': 'Yes please',
+        'delivery_id': found.id,
+        'browser_key': context.browserKey,
+      });
+      expect(controller.pendingCampaign, isNull);
+      expect(controller.conversation(uuid), isNotNull);
+    });
+
+    test('left unanswered, the next conversation is not a reply', () async {
+      await signIn();
+      controller.campaignBrowserKey = context.browserKey;
+      server.campaigns.add(delivery);
+      final found = (await controller.nextCampaign(context))!;
+      await controller.reportCampaign(found, LibredeskCampaignEvent.opened);
+      controller.abandonCampaign();
+      await controller.startConversation('Something else');
+      expect(server.initBodies.single, {'message': 'Something else'});
+    });
+
+    test('a sign-out forgets the open message', () async {
+      await signIn();
+      server.campaigns.add(delivery);
+      final found = (await controller.nextCampaign(context))!;
+      await controller.reportCampaign(found, LibredeskCampaignEvent.opened);
+      await controller.logout();
+      expect(controller.pendingCampaign, isNull);
+    });
+  });
 }
