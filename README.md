@@ -118,7 +118,7 @@ widget. To draw everything yourself, use `LibredeskController`, which the built-
 
 ## Pages and their bar
 
-A conversation's bar is the web widget's: who answers (the assignee, else the inbox's brand name and logo), with the line about office hours or reply times under it, over a hairline; the home screen keeps the inbox's colours. Pages slide as on iOS, a page pushed coming in from the trailing edge, and back in reverse; nothing moves with reduced motion. With your own `scaffold`, `LibredeskPageSpec.avatar` gives who answers.
+A conversation's bar is the web widget's: who answers (the assignee, else the inbox's brand name and logo), with the line about office hours or reply times under it, over a hairline; only the home screen takes the inbox's colours; the help centre and articles have the page's bar too. Pages slide as on iOS, a page pushed coming in from the trailing edge, and back in reverse; nothing moves with reduced motion. With your own `scaffold`, `LibredeskPageSpec.avatar` gives who answers.
 
 ## Proactive messages
 
