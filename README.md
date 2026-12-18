@@ -138,6 +138,10 @@ installation's key between launches, so a message shown once is not shown again;
 
 
 To keep them inside the messenger instead, pass `campaignDisplay: LibredeskCampaignDisplay.inMessenger`: nothing pops up over the app; the message waits, `Libredesk.instance.hasWaitingCampaign()` (and `getWaitingCampaignStream()`) says so, for a dot on your support button, and opening the messenger opens it, ready for the reply. A message waits across screens, and no other is asked for meanwhile; signing out drops it.
+## Satisfaction surveys
+
+When the inbox asks for one (Libredesk → Inboxes → the inbox → CSAT), a resolved conversation ends on a survey, shown in it as on the web widget: five faces from poor to excellent, an optional comment (500 characters), then thanks with what was sent. A rating, a comment or both can be sent, once. `LibredeskController.answerSurvey` sends one from your own interface; `LibredeskMessage.survey` says whether a message carries one.
+
 ## Push notifications
 
 Libredesk does not send pushes to customers' phones. Your server can, from its `message.created` webhook, with your own
@@ -168,7 +172,6 @@ location /support/ {
 
 - The server sends a conversation's last 400 messages, and 200 conversations.
 - A file can be sent once the conversation exists, not with its first message.
-- Satisfaction surveys are not shown.
 - A proactive message pops up only over a `MaterialApp` whose `navigatorKey` was given to `initialize`; with `LibredeskCampaignDisplay.inMessenger` it needs none.
 
 ## What the inbox settings do

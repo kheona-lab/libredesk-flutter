@@ -372,6 +372,47 @@ void main() {
         await finish(tester);
       });
 
+      testWidgets('a satisfaction survey: faces, a comment, thanks', (
+        tester,
+      ) async {
+        final uuid = '${server.addConversation()['uuid']}';
+        server.addSurvey(uuid);
+        await start(tester, theme: theme);
+        await libredesk.displayConversation(uuid);
+        await tester.pumpAndSettle();
+        expect(find.text('Please rate this conversation'), findsOneWidget);
+        final send = find.widgetWithText(FilledButton, 'Send feedback');
+        expect(tester.widget<FilledButton>(send).onPressed, isNull);
+        await tester.tap(find.byKey(const ValueKey('libredesk-survey-4')));
+        await tester.pump();
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Great')),
+          isSemantics(isSelected: true, isButton: true),
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Tell us more…'),
+          'Quick and kind',
+        );
+        await tester.pump();
+        // A failure says so and keeps what was chosen.
+        server.failures['/response'] = 500;
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+        server.failures.remove('/response');
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(server.surveyAnswers.single, {
+          'rating': 4,
+          'feedback': 'Quick and kind',
+          'uuid': 'csat-1',
+        });
+        expect(find.text('Thank you for your feedback!'), findsOneWidget);
+        expect(find.text('“Quick and kind”'), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget); // the composer only
+        await finish(tester);
+      });
+
       testWidgets('the transcript goes to the app', (tester) async {
         server.settings['features'] = {'transcript': true};
         final uuid = '${server.addConversation()['uuid']}';

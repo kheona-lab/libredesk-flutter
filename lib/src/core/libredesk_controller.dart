@@ -447,6 +447,30 @@ class LibredeskController extends ChangeNotifier {
     _changed();
   }
 
+  /// Answers [message]'s satisfaction survey with a [rating] (1 to 5, 0 for
+  /// none) and/or [feedback]; the message then shows it answered.
+  Future<void> answerSurvey(
+    LibredeskMessage message, {
+    int rating = 0,
+    String feedback = '',
+  }) async {
+    final survey = message.survey;
+    if (survey == null || survey.submitted) return;
+    final epoch = _epoch;
+    await client.answerSurvey(survey.uuid, rating: rating, feedback: feedback);
+    if (epoch != _epoch) return;
+    final thread = _threads[message.conversationUuid];
+    if (thread != null) {
+      _threads[message.conversationUuid] = [
+        for (final item in thread)
+          item.uuid == message.uuid
+              ? item.withSurveyAnswered(rating: rating, feedback: feedback)
+              : item,
+      ];
+    }
+    _changed();
+  }
+
   /// [uuid]'s transcript, when the inbox offers transcripts.
   Future<LibredeskTranscript> transcript(String uuid) =>
       _authorized((token) => client.transcript(token, uuid));

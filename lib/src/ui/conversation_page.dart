@@ -13,6 +13,7 @@ import 'form_view.dart';
 import 'home_page.dart';
 import 'libredesk_messenger.dart';
 import 'message_bubble.dart';
+import 'survey_card.dart';
 
 /// A conversation, or a new one while [uuid] is null.
 class ConversationPage extends StatefulWidget {
@@ -535,15 +536,18 @@ class _Messages extends StatelessWidget {
                     style: scope.theme.caption,
                   ),
                 ),
-              MessageBubble(
-                scope: scope,
-                message: message,
-                showAuthor:
-                    newDay ||
-                    previous.author.isCustomer != message.author.isCustomer ||
-                    previous.author.id != message.author.id,
-                onRetry: () => onRetry(message),
-              ),
+              if (message.survey != null)
+                SurveyCard(scope: scope, message: message)
+              else
+                MessageBubble(
+                  scope: scope,
+                  message: message,
+                  showAuthor:
+                      newDay ||
+                      previous.author.isCustomer != message.author.isCustomer ||
+                      previous.author.id != message.author.id,
+                  onRetry: () => onRetry(message),
+                ),
             ],
           );
         },

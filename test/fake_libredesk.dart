@@ -48,6 +48,25 @@ class FakeLibredesk {
   final initBodies = <Map<String, Object?>>[];
   final handoffForms = <Map<String, Object?>>[];
 
+  /// Every survey answer received, with its survey's id as `uuid`.
+  final surveyAnswers = <Map<String, Object?>>[];
+
+  /// A satisfaction survey message in [conversation], as Libredesk sends it
+  /// once the conversation is resolved.
+  Map<String, Object?> addSurvey(
+    String conversation, {
+    String uuid = 'csat-1',
+  }) {
+    final message = agentMessage(
+      conversation,
+      'Please rate this conversation',
+      author: 'system',
+      type: 'text',
+    )..['meta'] = {'is_csat': true, 'csat_uuid': uuid};
+    messages[conversation]!.insert(0, message);
+    return message;
+  }
+
   /// Who asked for help or a campaign: `visitor` without a session, else the
   /// session token.
   final optionalCallers = <String>[];
@@ -200,6 +219,16 @@ class FakeLibredesk {
         : const <String, Object?>{};
 
     if (path == '/chat/settings') return _ok(settings);
+    // Libredesk's public survey route, outside the chat API.
+    final survey = RegExp(r'^/api/v1/csat/([^/]+)/response$').firstMatch(path);
+    if (survey != null) {
+      final rating = json['rating'];
+      final feedback = '${json['feedback'] ?? ''}';
+      if (rating is! int || rating < 0 || rating > 5) return _error(400);
+      if (rating == 0 && feedback.isEmpty) return _error(400);
+      surveyAnswers.add({...json, 'uuid': survey.group(1)});
+      return _ok(true);
+    }
     if (path == '/chat/auth/exchange') {
       if (!acceptedJwts.contains(json['jwt'])) return _error(401);
       final token = _session();
