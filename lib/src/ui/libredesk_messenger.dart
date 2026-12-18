@@ -178,6 +178,10 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
     super.dispose();
   }
 
+  /// Whether the last move went deeper (a push) or back (a pop): which way
+  /// the pages slide.
+  bool _forward = true;
+
   void _follow() => _go(widget.destination!.value);
 
   void _go(LibredeskDestination destination) {
@@ -193,12 +197,14 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
       _visit++;
       _direct = false;
       _help = null;
+      _forward = destination is! LibredeskHome;
       _destination = destination;
     });
   }
 
   void _openHelp({String? article}) => setState(() {
     _direct = false;
+    _forward = true;
     _help = (article: article);
   });
 
@@ -209,6 +215,7 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
   }
 
   void _back() {
+    _forward = false;
     if (_help case (article: final String _)) {
       return setState(() => _help = (article: null));
     }
@@ -314,7 +321,7 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
                 ? strings.help
                 : switch (destination) {
                     LibredeskHome() => strings.title,
-                    LibredeskComposer() => strings.newMessage,
+                    LibredeskComposer() => _title(null, strings),
                     LibredeskOpenConversation(:final uuid) => _title(
                       uuid,
                       strings,
@@ -323,8 +330,24 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
             subtitle: switch (destination) {
               LibredeskOpenConversation(:final uuid) when help == null =>
                 officeStatus(context, controller, uuid, strings),
+              LibredeskComposer() when help == null => officeStatus(
+                context,
+                controller,
+                null,
+                strings,
+              ),
               _ => '',
             },
+            avatar: help != null
+                ? null
+                : switch (destination) {
+                    LibredeskHome() => null,
+                    LibredeskComposer() => _avatar(null, strings),
+                    LibredeskOpenConversation(:final uuid) => _avatar(
+                      uuid,
+                      strings,
+                    ),
+                  },
             actions: [
               if (help == null &&
                   destination is LibredeskHome &&
@@ -371,9 +394,15 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
             ),
           );
           final scaffold = widget.options.theme.scaffold;
-          return scaffold != null
-              ? scaffold(context, page)
-              : _DefaultScaffold(scope: scope, page: page);
+          return PageSlide(
+            forward: _forward,
+            child: KeyedSubtree(
+              key: ValueKey((_visit, help)),
+              child: scaffold != null
+                  ? scaffold(context, page)
+                  : _DefaultScaffold(scope: scope, page: page),
+            ),
+          );
         },
       ),
     );
@@ -414,12 +443,38 @@ class _LibredeskMessengerState extends State<LibredeskMessenger> {
     );
   }
 
-  String _title(String uuid, LibredeskStrings strings) {
-    final conversation = widget.controller.conversation(uuid);
-    final assignee = conversation?.assignee?.name ?? '';
+  /// Who answers a conversation, as the inbox's web widget names them: its
+  /// assignee, else the inbox's brand.
+  String _title(String? uuid, LibredeskStrings strings) {
+    final controller = widget.controller;
+    final assignee = uuid == null
+        ? ''
+        : controller.conversation(uuid)?.assignee?.name ?? '';
     if (assignee.isNotEmpty) return assignee;
-    final subject = conversation?.subject ?? '';
-    return subject.isNotEmpty ? subject : strings.title;
+    final brand = controller.settings?.brandName.trim() ?? '';
+    return brand.isNotEmpty ? brand : strings.title;
+  }
+
+  /// The assignee's picture, else the inbox's logo.
+  LibredeskPageAvatar _avatar(String? uuid, LibredeskStrings strings) {
+    final controller = widget.controller;
+    final assignee = uuid == null
+        ? null
+        : controller.conversation(uuid)?.assignee;
+    final client = controller.client;
+    if (assignee != null && assignee.name.isNotEmpty) {
+      return LibredeskPageAvatar(
+        name: assignee.name,
+        url: client.resolve(assignee.avatarUrl),
+      );
+    }
+    final logo = controller.settings?.branding
+        .of(Theme.of(context).brightness)
+        .logoUrl;
+    return LibredeskPageAvatar(
+      name: _title(null, strings),
+      url: logo == null ? null : client.resolve(logo),
+    );
   }
 }
 
@@ -434,6 +489,8 @@ class _DefaultScaffold extends StatelessWidget {
   /// widget does, and its text the header colour set for it. Null: the page
   /// background.
   (Color, Color)? _barColors(BuildContext context) {
+    // A conversation's bar is the page's, as on the web widget.
+    if (page.avatar != null) return null;
     if (!scope.theme.theme.followsInbox) return null;
     final look = scope.controller.settings?.branding.of(
       Theme.of(context).brightness,
@@ -450,6 +507,8 @@ class _DefaultScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final icons = scope.theme.theme.icons;
     final bar = _barColors(context);
+    final avatar = page.avatar;
+    if (avatar != null) return _withAvatar(context, avatar);
     return Scaffold(
       backgroundColor: scope.theme.background,
       appBar: AppBar(
@@ -486,6 +545,93 @@ class _DefaultScaffold extends StatelessWidget {
                   ),
                 ],
               ),
+        actions: [
+          for (final action in page.actions)
+            IconButton(
+              onPressed: action.onPressed,
+              tooltip: action.label,
+              icon: action.icon,
+            ),
+          if (page.onClose != null)
+            IconButton(
+              onPressed: page.onClose,
+              tooltip: scope.strings.close,
+              icon: icons.close,
+            ),
+        ],
+      ),
+      body: SafeArea(child: page.child),
+    );
+  }
+}
+
+extension on _DefaultScaffold {
+  /// A conversation's bar, as the inbox's web widget draws it: who answers,
+  /// their name and the line under it, against the start edge, over a
+  /// hairline.
+  Widget _withAvatar(BuildContext context, LibredeskPageAvatar avatar) {
+    final theme = scope.theme;
+    final icons = theme.theme.icons;
+    final url = avatar.url;
+    return Scaffold(
+      backgroundColor: theme.background,
+      appBar: AppBar(
+        backgroundColor: theme.background,
+        surfaceTintColor: Colors.transparent,
+        shape: Border(bottom: BorderSide(color: theme.border)),
+        automaticallyImplyLeading: false,
+        toolbarHeight: page.subtitle.isEmpty ? 64 : 76,
+        titleSpacing: page.onBack == null ? 16 : 0,
+        centerTitle: false,
+        leading: page.onBack == null
+            ? null
+            : IconButton(
+                onPressed: page.onBack,
+                tooltip: scope.strings.back,
+                icon: icons.back,
+              ),
+        title: Row(
+          children: [
+            CircleAvatar(
+              key: const ValueKey('libredesk-bar-avatar'),
+              radius: 22,
+              backgroundColor: theme.surface,
+              foregroundImage: url == null
+                  ? null
+                  : NetworkImage(
+                      url.toString(),
+                      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                    ),
+              onForegroundImageError: url == null ? null : (_, _) {},
+              child: Text(
+                avatar.name.characters.firstOrNull?.toUpperCase() ?? '',
+                style: theme.title,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    page.title,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.title.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  if (page.subtitle.isNotEmpty)
+                    Text(
+                      page.subtitle,
+                      key: const ValueKey('libredesk-bar-subtitle'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.body.copyWith(color: theme.secondaryText),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
         actions: [
           for (final action in page.actions)
             IconButton(
@@ -594,11 +740,13 @@ class PrimaryButton extends StatelessWidget {
 String officeStatus(
   BuildContext context,
   LibredeskController controller,
-  String uuid,
+  String? uuid,
   LibredeskStrings strings, {
   DateTime? now,
 }) {
-  final assignee = controller.conversation(uuid)?.assignee;
+  final assignee = uuid == null
+      ? null
+      : controller.conversation(uuid)?.assignee;
   if (assignee != null && assignee.expectation.isNotEmpty) {
     return assignee.expectation;
   }
@@ -627,4 +775,80 @@ String officeStatus(
   return text
       .replaceAll('{time}', time)
       .replaceAll('{day}', strings.weekdays[next.weekday - 1]);
+}
+
+/// Pages coming and going as on iOS: a page pushed slides in from the
+/// trailing edge over the last one, which drifts a third of the way back and
+/// dims; going back runs it in reverse. A new [child] key is a new page.
+/// Nothing moves with reduced motion.
+class PageSlide extends StatelessWidget {
+  /// Creates the transition.
+  const PageSlide({super.key, required this.forward, required this.child});
+
+  /// Whether [child] is pushed (true) or uncovered by a pop (false).
+  final bool forward;
+
+  /// The page, keyed.
+  final Widget child;
+
+  /// How long a slide takes.
+  static const duration = Duration(milliseconds: 350);
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final side = rtl ? -1.0 : 1.0;
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: duration,
+        switchInCurve: Curves.linear,
+        switchOutCurve: Curves.linear,
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.expand,
+          children: forward ? [...previous, ?current] : [?current, ...previous],
+        ),
+        transitionBuilder: (page, animation) {
+          final incoming = page.key == child.key;
+          // The page on top travels the whole width; the one beneath a third.
+          final top = incoming == forward;
+          final from = Offset(side * (top ? 1 : -1 / 3), 0);
+          final position = CurvedAnimation(
+            parent: animation,
+            curve: Curves.fastEaseInToSlowEaseOut,
+            reverseCurve: Curves.fastEaseInToSlowEaseOut.flipped,
+          );
+          final slide = SlideTransition(
+            position: Tween(begin: from, end: Offset.zero).animate(position),
+            child: top
+                // Its leading edge casts a shadow on the page beneath.
+                ? DecoratedBox(
+                    decoration: const BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(color: Color(0x33000000), blurRadius: 16),
+                      ],
+                    ),
+                    child: page,
+                  )
+                : page,
+          );
+          if (top) return slide;
+          // Beneath: dims as it is covered.
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              slide,
+              IgnorePointer(
+                child: FadeTransition(
+                  opacity: Tween(begin: 0.2, end: 0.0).animate(animation),
+                  child: const ColoredBox(color: Color(0xFF000000)),
+                ),
+              ),
+            ],
+          );
+        },
+        child: child,
+      ),
+    );
+  }
 }

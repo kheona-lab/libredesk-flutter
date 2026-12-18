@@ -24,6 +24,7 @@ class LibredeskPageSpec {
     required this.onClose,
     this.subtitle = '',
     this.actions = const [],
+    this.avatar,
   });
 
   /// The page's title.
@@ -43,6 +44,22 @@ class LibredeskPageSpec {
 
   /// Buttons for the page's bar, such as the help center or the transcript.
   final List<LibredeskPageAction> actions;
+
+  /// Who answers, beside the title of a conversation: its assignee, or the
+  /// inbox itself. Null on the other pages.
+  final LibredeskPageAvatar? avatar;
+}
+
+/// The picture beside a conversation's title.
+class LibredeskPageAvatar {
+  /// Creates an avatar.
+  const LibredeskPageAvatar({required this.name, this.url});
+
+  /// Whose it is: its first letter stands in when there is no picture.
+  final String name;
+
+  /// The picture, resolved against the server; null when there is none.
+  final Uri? url;
 }
 
 /// A button in a page's bar, such as the transcript's.
