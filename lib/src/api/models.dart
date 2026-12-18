@@ -173,6 +173,7 @@ class LibredeskMessage {
     this.delivery = LibredeskDelivery.sent,
     this.suggestedReplies = const [],
     this.handoffFormPending = false,
+    this.survey,
   });
 
   /// Reads a message.
@@ -195,6 +196,7 @@ class LibredeskMessage {
           if (reply.trim().isNotEmpty) reply.trim(),
       ],
       handoffFormPending: meta.boolean('handoff_form_pending'),
+      survey: LibredeskSurvey.fromMeta(meta),
     );
   }
 
@@ -232,6 +234,10 @@ class LibredeskMessage {
   /// conversation to a person.
   final bool handoffFormPending;
 
+  /// The satisfaction survey this message carries, once the conversation is
+  /// resolved; null for any other message.
+  final LibredeskSurvey? survey;
+
   /// The same message with another [delivery].
   LibredeskMessage withDelivery(LibredeskDelivery delivery) =>
       _copy(delivery: delivery);
@@ -239,9 +245,16 @@ class LibredeskMessage {
   /// The same message, its handoff form answered.
   LibredeskMessage withHandoffFormDone() => _copy(handoffFormPending: false);
 
+  /// The same message, its survey answered with [rating] and [feedback].
+  LibredeskMessage withSurveyAnswered({int rating = 0, String feedback = ''}) =>
+      _copy(
+        survey: survey?.answered(rating: rating, feedback: feedback),
+      );
+
   LibredeskMessage _copy({
     LibredeskDelivery? delivery,
     bool? handoffFormPending,
+    LibredeskSurvey? survey,
   }) => LibredeskMessage(
     uuid: uuid,
     conversationUuid: conversationUuid,
@@ -254,7 +267,60 @@ class LibredeskMessage {
     delivery: delivery ?? this.delivery,
     suggestedReplies: suggestedReplies,
     handoffFormPending: handoffFormPending ?? this.handoffFormPending,
+    survey: survey ?? this.survey,
   );
+}
+
+/// A satisfaction survey (CSAT), sent as a message once a conversation is
+/// resolved, when the inbox asks for one.
+@immutable
+class LibredeskSurvey {
+  /// Creates a survey.
+  const LibredeskSurvey({
+    required this.uuid,
+    this.submitted = false,
+    this.rating = 0,
+    this.feedback = '',
+  });
+
+  /// The survey in a message's `meta`; null when it carries none.
+  static LibredeskSurvey? fromMeta(Map<String, Object?> meta) {
+    if (!meta.boolean('is_csat')) return null;
+    final uuid = meta.string('csat_uuid');
+    final submitted = meta.boolean('csat_submitted');
+    // Once answered, Libredesk drops the survey's id from the message.
+    if (uuid.isEmpty && !submitted) return null;
+    return LibredeskSurvey(
+      uuid: uuid,
+      submitted: submitted,
+      rating: meta.integer('submitted_rating'),
+      feedback: meta.string('submitted_feedback').trim(),
+    );
+  }
+
+  /// The longest feedback the widget lets a customer type.
+  static const maxFeedback = 500;
+
+  /// Libredesk's id for the survey; empty once answered.
+  final String uuid;
+
+  /// Whether the customer has answered it.
+  final bool submitted;
+
+  /// The rating given, 1 (poor) to 5 (excellent); 0 for none.
+  final int rating;
+
+  /// The comment given; empty for none.
+  final String feedback;
+
+  /// The same survey, answered.
+  LibredeskSurvey answered({int rating = 0, String feedback = ''}) =>
+      LibredeskSurvey(
+        uuid: uuid,
+        submitted: true,
+        rating: rating,
+        feedback: feedback.trim(),
+      );
 }
 
 /// A conversation, without its messages.

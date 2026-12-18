@@ -522,6 +522,52 @@ void main() {
     });
   });
 
+  group('satisfaction survey', () {
+    test('read from the message, answered once, shown answered', () async {
+      await signIn();
+      final uuid = '${server.addConversation()['uuid']}';
+      server.addMessage(uuid, 'Thanks!');
+      server.addSurvey(uuid, uuid: 'csat-9');
+      await controller.refresh();
+      controller.enterConversation(uuid);
+      await controller.openConversation(uuid);
+      await settle();
+      final message = controller.messages(uuid)!.last;
+      expect(message.survey?.uuid, 'csat-9');
+      expect(message.survey?.submitted, isFalse);
+      expect(controller.messages(uuid)!.first.survey, isNull);
+      await controller.answerSurvey(message, rating: 4, feedback: ' Quick ');
+      expect(server.surveyAnswers.single, {
+        'rating': 4,
+        'feedback': 'Quick',
+        'uuid': 'csat-9',
+      });
+      final answered = controller.messages(uuid)!.last.survey!;
+      expect(answered.submitted, isTrue);
+      expect(answered.rating, 4);
+      expect(answered.feedback, 'Quick');
+      // Answered: nothing is sent again.
+      await controller.answerSurvey(controller.messages(uuid)!.last, rating: 1);
+      expect(server.surveyAnswers, hasLength(1));
+    });
+
+    test('an answered survey reads as answered', () {
+      // As Libredesk sends it back once answered: no id any more.
+      final survey = LibredeskSurvey.fromMeta({
+        'is_csat': true,
+        'csat_submitted': true,
+        'submitted_rating': 5,
+        'submitted_feedback': 'Great',
+      })!;
+      expect(
+        (survey.submitted, survey.rating, survey.feedback),
+        (true, 5, 'Great'),
+      );
+      expect(LibredeskSurvey.fromMeta({'is_csat': true}), isNull);
+      expect(LibredeskSurvey.fromMeta({'csat_uuid': 'c'}), isNull);
+    });
+  });
+
   group('office hours', () {
     setUp(() {
       server.settings

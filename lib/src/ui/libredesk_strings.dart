@@ -70,6 +70,12 @@ class LibredeskStrings {
     ],
     this.reply = 'Reply',
     this.dismiss = 'Dismiss',
+    this.rateConversation = 'Please rate this conversation',
+    this.ratings = const ['Poor', 'Fair', 'Good', 'Great', 'Excellent'],
+    this.surveyFeedback = 'Additional feedback (optional)',
+    this.surveyFeedbackHint = 'Tell us more…',
+    this.sendFeedback = 'Send feedback',
+    this.surveyThanks = 'Thank you for your feedback!',
   });
 
   /// English.
@@ -140,6 +146,12 @@ class LibredeskStrings {
     ],
     reply: 'Répondre',
     dismiss: 'Fermer',
+    rateConversation: 'Notez cette conversation',
+    ratings: ['Mauvais', 'Passable', 'Bien', 'Très bien', 'Excellent'],
+    surveyFeedback: 'Commentaire (facultatif)',
+    surveyFeedbackHint: 'Dites-nous en plus…',
+    sendFeedback: 'Envoyer mon avis',
+    surveyThanks: 'Merci pour votre avis !',
   );
 
   /// The languages built in.
@@ -307,6 +319,24 @@ class LibredeskStrings {
 
   /// Closes a proactive message.
   final String dismiss;
+
+  /// Asks for a rating, at the top of a satisfaction survey.
+  final String rateConversation;
+
+  /// The five ratings' names, from 1 (poor) to 5 (excellent).
+  final List<String> ratings;
+
+  /// The comment field of a satisfaction survey.
+  final String surveyFeedback;
+
+  /// The comment field's hint.
+  final String surveyFeedbackHint;
+
+  /// Sends a satisfaction survey.
+  final String sendFeedback;
+
+  /// A satisfaction survey answered.
+  final String surveyThanks;
 
   /// The text for a form field's [problem].
   String fieldProblem(LibredeskFieldProblem problem) => switch (problem) {

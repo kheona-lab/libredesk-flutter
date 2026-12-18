@@ -155,6 +155,24 @@ class LibredeskClient {
     'form_data': formData,
   });
 
+  /// Answers a satisfaction survey: a [rating] from 1 to 5 (0 for none)
+  /// and/or [feedback]; at least one of them.
+  Future<void> answerSurvey(
+    String surveyUuid, {
+    int rating = 0,
+    String feedback = '',
+  }) {
+    assert(rating >= 0 && rating <= 5, 'A rating is 0 to 5.');
+    assert(rating > 0 || feedback.trim().isNotEmpty, 'Nothing to send.');
+    // Not a chat route: Libredesk's public survey route, the web widget's.
+    return _send(
+      http.Request('POST', _url('/api/v1/csat/$surveyUuid/response'))
+        ..headers.addAll(_headers(null))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'rating': rating, 'feedback': feedback.trim()}),
+    );
+  }
+
   /// A conversation's transcript, as plain text.
   Future<LibredeskTranscript> transcript(String token, String uuid) async {
     final response = await _raw(
