@@ -23,7 +23,7 @@ await Libredesk.instance.displayMessenger();
 dependencies:
   libredesk_flutter:
     git:
-      url: https://github.com/GuillaumeDerivery/libredesk-flutter.git
+      url: https://github.com/kheona-lab/libredesk-flutter.git
       ref: v0.1.0
 ```
 
