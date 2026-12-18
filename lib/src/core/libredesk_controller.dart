@@ -623,6 +623,9 @@ class LibredeskController extends ChangeNotifier {
     if (foreground) unawaited(_refreshQuietly());
   }
 
+  /// Whether a messenger is on screen.
+  bool get isMessengerOpen => _messengerOpen;
+
   /// Tells the controller whether the messenger is on screen.
   void setMessengerOpen(bool open) {
     _messengerOpen = open;

@@ -5,12 +5,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api/libredesk_client.dart';
 import 'api/libredesk_realtime.dart';
+import 'api/campaign_models.dart';
 import 'api/models.dart';
+import 'core/campaign_tracker.dart';
 import 'core/libredesk_controller.dart';
 import 'core/session_store.dart';
+import 'ui/campaign_banner.dart';
 import 'ui/libredesk_messenger.dart';
 import 'ui/libredesk_options.dart';
 import 'ui/libredesk_strings.dart';
+import 'ui/libredesk_theme.dart';
 
 /// The in-app messenger of a Libredesk live chat inbox.
 ///
@@ -47,19 +51,26 @@ class Libredesk {
   final _hidden = StreamController<void>.broadcast();
   StreamSubscription<int>? _unreadSubscription;
   Route<void>? _route;
+  LibredeskCampaignTracker? _tracker;
+  OverlayEntry? _banner;
 
   /// Prepares the messenger. Call it once, before anything else; a second call
   /// replaces the first. It sends nothing to the server.
   ///
   /// [baseUrl] is your Libredesk, [inboxId] the live chat inbox's UUID. With a
   /// [navigatorKey] (the one of your `MaterialApp` or router), the `display…`
-  /// methods need no context.
+  /// methods need no context, and proactive messages can show.
+  ///
+  /// [campaignKeyStore] keeps this installation's key for proactive messages
+  /// between launches, so a message shown once is not shown again; memory
+  /// only by default.
   Future<void> initialize(
     String baseUrl, {
     required String inboxId,
     GlobalKey<NavigatorState>? navigatorKey,
     LibredeskOptions options = const LibredeskOptions(),
     LibredeskSessionStore? sessionStore,
+    LibredeskSessionStore? campaignKeyStore,
     String? userAgent,
     http.Client? httpClient,
     LibredeskConnector? connector,
@@ -69,6 +80,8 @@ class Libredesk {
       throw ArgumentError.value(baseUrl, 'baseUrl', 'Not a web address');
     }
     unawaited(_unreadSubscription?.cancel());
+    _tracker?.dispose();
+    _hideBanner();
     _controller?.dispose();
     final controller = LibredeskController(
       client: LibredeskClient(
@@ -84,6 +97,16 @@ class Libredesk {
     _navigatorKey = navigatorKey;
     _options = options;
     _unreadSubscription = controller.unreadStream.listen(_unread.add);
+    _tracker = LibredeskCampaignTracker(
+      controller: controller,
+      keyStore: campaignKeyStore,
+      baseUrl: () => _campaignBase(controller, uri),
+      canShow: () =>
+          !controller.isMessengerOpen &&
+          !(_route?.isActive ?? false) &&
+          _navigatorKey?.currentState?.overlay != null,
+      onDelivery: _showBanner,
+    );
     _lifecycle ??= AppLifecycleListener(
       onStateChange: (state) => _controller?.setForeground(
         state == AppLifecycleState.resumed ||
@@ -103,9 +126,18 @@ class Libredesk {
   /// The options the messenger uses.
   LibredeskOptions get options => _options;
 
-  /// The messenger's texts for [locale].
-  LibredeskStrings stringsFor(Locale locale) =>
-      (_options.strings ?? LibredeskStrings.forLocale)(locale);
+  /// The messenger's texts for [locale]: the app's, else the built-in ones
+  /// in the inbox's language.
+  LibredeskStrings stringsFor(Locale locale) {
+    final strings = _options.strings;
+    if (strings != null) return strings(locale);
+    final settings = _controller?.settings;
+    return LibredeskStrings.forInbox(
+      locale,
+      language: settings?.language ?? '',
+      fallbackLanguage: settings?.fallbackLanguage ?? '',
+    );
+  }
 
   // ---------------------------------------------------------------- customer
 
@@ -134,7 +166,9 @@ class Libredesk {
   /// nothing of the previous one.
   Future<void> logout() async {
     await hideMessenger();
+    _hideBanner();
     await controller.logout();
+    await _tracker?.forgetIdentity();
   }
 
   /// Whether a customer is signed in.
@@ -187,6 +221,88 @@ class Libredesk {
   /// Light, dark, or like the app ([ThemeMode.system], the default).
   void setThemeMode(ThemeMode mode) => _themeMode.value = mode;
 
+  // ---------------------------------------------------------------- campaigns
+
+  /// Says the customer is on [path], a screen of your app, for proactive
+  /// messages (Live chat → Proactive messages in Libredesk): `cards` becomes
+  /// `https://app.example.com/cards` under [LibredeskOptions.campaignBaseUrl],
+  /// which the campaigns' address rules match. A full `https://` address is
+  /// kept as it is.
+  ///
+  /// Call it at each screen change. The time spent on the screen counts
+  /// towards a campaign's delay; a message shows over the app when one
+  /// applies. Nothing is asked before the first call, nor while nobody is
+  /// signed in (visitor or customer), the messenger is open, something is
+  /// unread, or the inbox has no proactive message on.
+  void trackScreen(String path) => _tracker?.trackScreen(path);
+
+  /// Says [name] happened on the current screen, such as `card_locked`: a
+  /// campaign set on that event may show.
+  void trackEvent(String name) => _tracker?.trackEvent(name);
+
+  static Uri _campaignBase(LibredeskController controller, Uri server) {
+    final configured = Libredesk.instance._options.campaignBaseUrl;
+    if (configured != null) return configured;
+    final website = Uri.tryParse(controller.settings?.websiteUrl ?? '');
+    if (website != null &&
+        {'https', 'http'}.contains(website.scheme) &&
+        website.host.isNotEmpty) {
+      return website;
+    }
+    return server;
+  }
+
+  void _showBanner(LibredeskCampaignDelivery delivery) {
+    final overlay = _navigatorKey?.currentState?.overlay;
+    final controller = _controller;
+    if (overlay == null || controller == null) return;
+    _hideBanner();
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (context) {
+        final theme = _options.theme;
+        final banner = CampaignBanner(
+          delivery: delivery,
+          theme: theme,
+          strings: stringsFor(
+            Localizations.maybeLocaleOf(context) ?? const Locale('en'),
+          ),
+          client: controller.client,
+          onOpen: () {
+            _hideBanner();
+            unawaited(
+              _tracker
+                  ?.opened(delivery)
+                  .then(
+                    (_) => displayMessageComposer(''),
+                    onError: (Object _) {},
+                  ),
+            );
+          },
+          onDismiss: () {
+            _hideBanner();
+            _tracker?.dismiss(delivery);
+          },
+        );
+        if (!theme.followsInbox) return banner;
+        return Theme(
+          data: inboxThemeData(
+            controller.settings?.branding ?? const LibredeskBranding(),
+            Theme.of(context),
+          ),
+          child: banner,
+        );
+      },
+    );
+    _banner = entry;
+    overlay.insert(entry);
+  }
+
+  void _hideBanner() {
+    _banner?.remove();
+    _banner = null;
+  }
+
   // ------------------------------------------------------------------- pushes
 
   /// Whether a push is about a conversation. Your server sends them, from
@@ -215,6 +331,9 @@ class Libredesk {
     BuildContext? context,
   ) async {
     final controller = this.controller;
+    // A proactive message is answered in the messenger, not over it.
+    if (destination is! LibredeskComposer) _tracker?.drop();
+    _hideBanner();
     _destination.value = destination;
     // Already open: it follows the destination.
     if (_route?.isActive ?? false) return;
