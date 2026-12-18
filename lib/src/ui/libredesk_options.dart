@@ -28,6 +28,17 @@ enum LibredeskPresentation {
   sheet,
 }
 
+/// Where a proactive message shows (Live chat → Proactive messages).
+enum LibredeskCampaignDisplay {
+  /// A pop-up over the app, the moment it applies, as on a website.
+  popup,
+
+  /// Inside the messenger only: it waits there, and the app shows that one
+  /// is waiting with [Libredesk.hasWaitingCampaign] (a dot on its support
+  /// button). Opening the messenger opens it.
+  inMessenger,
+}
+
 /// How the messenger looks and reaches the rest of the app.
 class LibredeskOptions {
   /// Creates the options.
@@ -40,10 +51,15 @@ class LibredeskOptions {
     this.onTranscript,
     this.campaignBaseUrl,
     this.sheetHeight = 0.85,
+    this.campaignDisplay = LibredeskCampaignDisplay.popup,
   }) : assert(sheetHeight > 0 && sheetHeight <= 1);
 
   /// A page or a sheet, on a phone.
   final LibredeskPresentation presentation;
+
+  /// Where a proactive message shows: over the app, or only inside the
+  /// messenger.
+  final LibredeskCampaignDisplay campaignDisplay;
 
   /// With [LibredeskPresentation.sheet], the share of the screen the sheet
   /// covers, below the status bar: the app stays in sight above it.

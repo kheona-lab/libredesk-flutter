@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libredesk_flutter/libredesk_flutter.dart';
@@ -32,6 +33,7 @@ void main() {
     bool visitor = false,
     bool handleTranscript = true,
     LibredeskStrings Function(Locale)? strings,
+    LibredeskCampaignDisplay campaignDisplay = LibredeskCampaignDisplay.popup,
   }) async {
     tester.view
       ..physicalSize = const Size(400, 800)
@@ -51,6 +53,7 @@ void main() {
             ? (_, transcript) => transcripts.add(transcript)
             : null,
         campaignBaseUrl: Uri.parse('https://app.example.com/'),
+        campaignDisplay: campaignDisplay,
       ),
     );
     await tester.pumpWidget(
@@ -506,6 +509,67 @@ void main() {
     expect(server.campaignContexts.last['event'], '');
     expect(server.campaignContexts.last['active_seconds'], 2);
     await finish(tester);
+  });
+
+  testWidgets('inside the messenger: it waits there, and opens it', (
+    tester,
+  ) async {
+    server.settings['has_campaigns'] = true;
+    server.campaigns.add({
+      'id': '55555555-5555-4555-8555-555555555555',
+      'campaign_id': 'c',
+      'snapshot': {'message': 'Need a hand?', 'sender': 'Ada'},
+    });
+    await start(tester, campaignDisplay: LibredeskCampaignDisplay.inMessenger);
+    final waiting = <bool>[];
+    final subscription = libredesk.getWaitingCampaignStream().listen(
+      waiting.add,
+    );
+    libredesk.trackScreen('cards');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    // Nothing over the app: it waits, and the app is told.
+    expect(server.campaignEvents.single['event'], 'displayed');
+    expect(find.text('Need a hand?'), findsNothing);
+    expect(libredesk.hasWaitingCampaign(), isTrue);
+    expect(waiting, [true]);
+    // Another screen keeps it, and asks for no other.
+    libredesk.trackScreen('transfers');
+    await tester.pump(const Duration(seconds: 10));
+    expect(libredesk.hasWaitingCampaign(), isTrue);
+    expect(server.campaignContexts, hasLength(1));
+    // Opening the messenger opens it, ready for the answer.
+    await open(tester);
+    expect(find.text('Need a hand?'), findsOneWidget);
+    expect(server.campaignEvents.last['event'], 'opened');
+    expect(libredesk.hasWaitingCampaign(), isFalse);
+    expect(waiting, [true, false]);
+    await tester.enterText(find.byType(TextField), 'Yes');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(
+      server.initBodies.single['delivery_id'],
+      '55555555-5555-4555-8555-555555555555',
+    );
+    // Not awaited: under the test's fake time it never completes.
+    unawaited(subscription.cancel());
+    await finish(tester);
+  });
+
+  testWidgets('a waiting message goes with the customer', (tester) async {
+    server.settings['has_campaigns'] = true;
+    server.campaigns.add({
+      'id': '66666666-6666-4666-8666-666666666666',
+      'snapshot': {'message': 'Hi', 'sender': ''},
+    });
+    await start(tester, campaignDisplay: LibredeskCampaignDisplay.inMessenger);
+    libredesk.trackScreen('cards');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(libredesk.hasWaitingCampaign(), isTrue);
+    await finish(tester);
+    expect(libredesk.hasWaitingCampaign(), isFalse);
   });
 
   testWidgets('no proactive message is asked for when the inbox has none', (

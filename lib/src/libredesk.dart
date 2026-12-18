@@ -49,6 +49,8 @@ class Libredesk {
   );
   final _unread = StreamController<int>.broadcast();
   final _hidden = StreamController<void>.broadcast();
+  final _waitingChanges = StreamController<bool>.broadcast();
+  LibredeskCampaignDelivery? _waiting;
   StreamSubscription<int>? _unreadSubscription;
   Route<void>? _route;
   LibredeskCampaignTracker? _tracker;
@@ -97,6 +99,9 @@ class Libredesk {
     _navigatorKey = navigatorKey;
     _options = options;
     _unreadSubscription = controller.unreadStream.listen(_unread.add);
+    _setWaiting(null);
+    final inMessenger =
+        options.campaignDisplay == LibredeskCampaignDisplay.inMessenger;
     _tracker = LibredeskCampaignTracker(
       controller: controller,
       keyStore: campaignKeyStore,
@@ -104,8 +109,9 @@ class Libredesk {
       canShow: () =>
           !controller.isMessengerOpen &&
           !(_route?.isActive ?? false) &&
-          _navigatorKey?.currentState?.overlay != null,
-      onDelivery: _showBanner,
+          (inMessenger || _navigatorKey?.currentState?.overlay != null),
+      onDelivery: inMessenger ? _setWaiting : _showBanner,
+      keepAcrossScreens: inMessenger,
     );
     _lifecycle ??= AppLifecycleListener(
       onStateChange: (state) => _controller?.setForeground(
@@ -167,6 +173,7 @@ class Libredesk {
   Future<void> logout() async {
     await hideMessenger();
     _hideBanner();
+    _setWaiting(null);
     await controller.logout();
     await _tracker?.forgetIdentity();
   }
@@ -186,6 +193,19 @@ class Libredesk {
 
   /// [unreadConversationCount], each time it changes.
   Stream<int> getUnreadStream() => _unread.stream;
+
+  /// Whether a proactive message waits inside the messenger, with
+  /// [LibredeskCampaignDisplay.inMessenger]: show it on your support button.
+  bool hasWaitingCampaign() => _waiting != null;
+
+  /// [hasWaitingCampaign], each time it changes.
+  Stream<bool> getWaitingCampaignStream() => _waitingChanges.stream;
+
+  void _setWaiting(LibredeskCampaignDelivery? delivery) {
+    final changed = (_waiting == null) != (delivery == null);
+    _waiting = delivery;
+    if (changed) _waitingChanges.add(delivery != null);
+  }
 
   // --------------------------------------------------------------- messenger
 
@@ -331,8 +351,17 @@ class Libredesk {
     BuildContext? context,
   ) async {
     final controller = this.controller;
-    // A proactive message is answered in the messenger, not over it.
-    if (destination is! LibredeskComposer) _tracker?.drop();
+    final waiting = _waiting;
+    if (waiting != null && destination is LibredeskHome) {
+      // The proactive message waiting inside: the messenger opens on it,
+      // ready for a reply, as a pop-up tapped would.
+      _setWaiting(null);
+      unawaited(_tracker?.opened(waiting));
+      destination = const LibredeskComposer('');
+    } else if (waiting == null && destination is! LibredeskComposer) {
+      // A proactive message is answered in the messenger, not over it.
+      _tracker?.drop();
+    }
     _hideBanner();
     _destination.value = destination;
     // Already open: it follows the destination.

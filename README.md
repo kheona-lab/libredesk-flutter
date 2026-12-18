@@ -104,6 +104,7 @@ options: LibredeskOptions(
   campaignBaseUrl: Uri.parse('https://app.example.com/'), // where trackScreen's paths live
   presentation: LibredeskPresentation.sheet, // a sheet over the app; a full-screen page by default
   sheetHeight: 0.85, // the share of the screen the sheet covers (the default)
+  campaignDisplay: LibredeskCampaignDisplay.popup, // proactive messages over the app; .inMessenger keeps them inside it
 ),
 ```
 
@@ -131,6 +132,8 @@ asks again after 2, 4, 8… up to 60 seconds on the same screen. A message shows
 a tap opens the messenger to answer it, the cross closes it. Pass a `campaignKeyStore` to `initialize` to keep this
 installation's key between launches, so a message shown once is not shown again; sign-out makes a new one.
 
+
+To keep them inside the messenger instead, pass `campaignDisplay: LibredeskCampaignDisplay.inMessenger`: nothing pops up over the app; the message waits, `Libredesk.instance.hasWaitingCampaign()` (and `getWaitingCampaignStream()`) says so, for a dot on your support button, and opening the messenger opens it, ready for the reply. A message waits across screens, and no other is asked for meanwhile; signing out drops it.
 ## Push notifications
 
 Libredesk does not send pushes to customers' phones. Your server can, from its `message.created` webhook, with your own
