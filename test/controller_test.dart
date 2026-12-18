@@ -563,14 +563,23 @@ void main() {
       expect(open.isOpen, isTrue);
     });
 
-    test('nothing for a new conversation, or when not shown', () async {
-      await signIn();
-      expect(controller.officeHours(null), isNull);
-      final uuid = '${server.addConversation()['uuid']}';
-      server.settings['show_office_hours_in_chat'] = false;
-      await controller.refresh();
-      expect(controller.officeHours(uuid), isNull);
-    });
+    test(
+      'a new conversation takes the default hours; none when not shown',
+      () async {
+        server.settings
+          ..['show_office_hours_in_chat'] = true
+          ..['default_business_hours_id'] = 1
+          ..['business_hours'] = [
+            {'id': 1, 'is_always_open': true},
+          ];
+        await signIn();
+        expect(controller.officeHours(null)?.$2.isOpen, isTrue);
+        final uuid = '${server.addConversation()['uuid']}';
+        server.settings['show_office_hours_in_chat'] = false;
+        await controller.refresh();
+        expect(controller.officeHours(uuid), isNull);
+      },
+    );
   });
 
   group('transcript', () {

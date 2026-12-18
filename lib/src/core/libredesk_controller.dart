@@ -185,8 +185,8 @@ class LibredeskController extends ChangeNotifier {
     DateTime? now,
   }) {
     final settings = _settings;
-    if (settings == null || uuid == null) return null;
-    final known = _hours[uuid];
+    if (settings == null) return null;
+    final known = uuid == null ? null : _hours[uuid];
     final hours = settings.hoursFor(known?.id);
     if (hours == null) return null;
     final offset = known?.offset ?? settings.workingHoursUtcOffset ?? 0;

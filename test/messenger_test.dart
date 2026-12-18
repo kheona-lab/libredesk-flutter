@@ -3,6 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:libredesk_flutter/libredesk_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:libredesk_flutter/src/ui/conversation_page.dart';
+import 'package:libredesk_flutter/src/ui/home_page.dart';
+import 'package:libredesk_flutter/src/ui/libredesk_messenger.dart'
+    show PageSlide;
+
 import 'fake_libredesk.dart';
 
 void main() {
@@ -218,7 +223,6 @@ void main() {
     await libredesk.displayConversation(other);
     await tester.pumpAndSettle();
     expect(find.text('Half a sent'), findsNothing);
-    expect(find.text('Other'), findsOneWidget);
     await finish(tester);
   });
 
@@ -349,6 +353,63 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a conversation\'s bar is the web widget\'s: who answers', (
+    tester,
+  ) async {
+    server.settings = {
+      ...server.settings,
+      'show_office_hours_in_chat': true,
+      'default_business_hours_id': 1,
+      'business_hours': [
+        {'id': 1, 'is_always_open': true},
+      ],
+      'chat_reply_expectation_message': 'We usually answer within the day.',
+    };
+    await start(tester, theme: const LibredeskTheme.inbox());
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('libredesk-bar-avatar')), findsNothing);
+    await libredesk.displayMessageComposer('');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('libredesk-bar-avatar')), findsOneWidget);
+    expect(find.text('Example'), findsOneWidget);
+    final line = tester.widget<Text>(
+      find.byKey(const ValueKey('libredesk-bar-subtitle')),
+    );
+    expect(line.data, 'We usually answer within the day.');
+    expect(line.maxLines, 2);
+    final bar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(bar.centerTitle, isFalse);
+    expect(bar.foregroundColor, isNull); // the page's, not the home's
+    await finish(tester);
+  });
+
+  testWidgets('pages slide as on iOS, and not with reduced motion', (
+    tester,
+  ) async {
+    await start(tester);
+    await libredesk.displayMessenger();
+    await tester.pumpAndSettle();
+    await libredesk.displayMessageComposer('');
+    await tester.pump();
+    await tester.pump(PageSlide.duration ~/ 3);
+    // Halfway: both pages are there, the new one coming in from the right.
+    expect(find.byType(HomePage), findsOneWidget);
+    final x = tester.getTopLeft(find.byType(ConversationPage)).dx;
+    expect(x, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePage), findsNothing);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.byType(ConversationPage), findsNothing);
+    await finish(tester);
+  });
+
   testWidgets("the app's own look keeps its own top bar", (tester) async {
     await start(tester);
     await libredesk.displayMessenger();
@@ -381,7 +442,8 @@ void main() {
     expect(find.text('Frame Support'), findsOneWidget);
     await tester.tap(find.text('* Nouveau message'));
     await tester.pumpAndSettle();
-    expect(find.text('Frame Nouveau message'), findsOneWidget);
+    // Who answers, as on the web widget: the inbox's brand.
+    expect(find.text('Frame Example'), findsOneWidget);
     await finish(tester);
   });
 
