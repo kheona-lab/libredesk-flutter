@@ -1,5 +1,7 @@
 # libredesk_flutter
 
+[![pub package](https://img.shields.io/pub/v/libredesk_flutter.svg)](https://pub.dev/packages/libredesk_flutter) [![pub likes](https://img.shields.io/pub/likes/libredesk_flutter)](https://pub.dev/packages/libredesk_flutter/score) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 An in-app messenger for [Libredesk](https://libredesk.io) live chat, for iOS, Android and web: conversations,
 attachments, live replies, unread counts, the inbox's home cards and help center, pre-chat and handoff forms, quick
 replies, office hours, transcripts and proactive messages. Written in Dart only, with an interface modelled on
@@ -26,11 +28,10 @@ await Libredesk.instance.displayMessenger();
 
 ```yaml
 dependencies:
-  libredesk_flutter:
-    git:
-      url: https://github.com/kheona-lab/libredesk-flutter.git
-      ref: v0.1.0
+  libredesk_flutter: ^0.1.0
 ```
+
+Or `flutter pub add libredesk_flutter`.
 
 Flutter 3.50 or later.
 
