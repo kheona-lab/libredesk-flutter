@@ -74,7 +74,7 @@ Call `logout()` when your user signs out.
 | `unreadConversationCount`, `getUnreadStream`, `getWindowDidHideStream` | the same, typed |
 | `setLauncherVisibility` | the `LibredeskLauncher` widget, where you want it |
 | `setThemeMode` | the same, with Flutter's `ThemeMode` |
-| `sendTokenToIntercom` | your own push service, see below |
+| `sendTokenToIntercom` | `sendTokenToLibredesk`, see below |
 | `isIntercomPush`, `handlePush` | `isLibredeskPush`, `handlePush` |
 | Help center, articles | built in, from the inbox's help center |
 | `logEvent` | `trackEvent`, with `trackScreen`, for proactive messages |
@@ -145,14 +145,52 @@ When the inbox asks for one (Libredesk → Inboxes → the inbox → CSAT), a re
 
 ## Push notifications
 
-Libredesk does not send pushes to customers' phones. Your server can, from its `message.created` webhook, with your own
-push service:
+Libredesk pushes the replies a customer gets while the app is closed, to Android and iOS, through your Firebase project.
+It needs a Libredesk that has **Push notifications** in the live chat inbox's settings.
 
-1. Check `X-Libredesk-Signature`, and skip private notes and the customer's own messages.
-2. Send a push to that customer with `libredesk_conversation: <conversation uuid>` in its data.
-3. When it is tapped, call `Libredesk.instance.handlePush(data)`.
+1. In Firebase, *Project settings → Service accounts*, generate a private key. Paste the file in Libredesk: Inboxes → the
+   live chat inbox → Setup → Push notifications. For iOS, also give Firebase your APNs key.
+2. Add `firebase_messaging` to your app, ask for the permission, and give the SDK the phone's token. It goes with whoever
+   is signed in, now or later, and leaves at sign-out:
 
-While the app is in the background the SDK disconnects, so Libredesk's own emails about unread replies work too.
+   ```dart
+   final messaging = FirebaseMessaging.instance;
+   await messaging.requestPermission();
+   Future<void> save(String? token) async {
+     try {
+       await Libredesk.instance.sendTokenToLibredesk(token);
+     } on LibredeskException catch (error) {
+       debugPrint('No pushes from support: $error'); // such as no key in the inbox
+     }
+   }
+
+   await save(await messaging.getToken());
+   messaging.onTokenRefresh.listen(save);
+   ```
+
+   A sign-out while offline is told to Libredesk once the SDK is online again, if the app is still running. To be sure
+   that nothing shows on a phone that changes hands, also call `messaging.deleteToken()` at sign-out.
+
+3. Open the conversation of a tapped push. `isLibredeskPush` tells Libredesk's pushes from your app's own:
+
+   ```dart
+   void onTap(RemoteMessage message) {
+     if (Libredesk.instance.isLibredeskPush(message.data)) {
+       Libredesk.instance.handlePush(message.data);
+     } else {
+       // your own push
+     }
+   }
+
+   FirebaseMessaging.onMessageOpenedApp.listen(onTap);
+   final first = await messaging.getInitialMessage(); // the app was closed
+   if (first != null) onTap(first);
+   ```
+
+To send them with your own push service instead, leave the key empty and use Libredesk's `contact.message_unread` webhook:
+copy its `push_data` into the push's data. Do one or the other, or the customer gets each reply twice.
+
+The SDK disconnects while the app is in the background: that is how Libredesk knows to push.
 
 ## On the web
 
@@ -213,7 +251,8 @@ flutter run --dart-define=LIBREDESK_URL=https://support.example.com \
 ## Test against a real server
 
 `flutter test` needs no server. `live/live_test.dart` checks the SDK against a real Libredesk, with an agent answering
-through its API. It writes conversations: use a test server.
+through its API. It writes conversations: use a test server. Its push test needs a Firebase key in
+the inbox, any well-formed one.
 
 ```bash
 LIBREDESK_URL=http://127.0.0.1:9000 LIBREDESK_INBOX=<uuid> LIBREDESK_SECRET=<inbox secret> \

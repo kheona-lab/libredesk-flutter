@@ -75,6 +75,12 @@ class LibredeskController extends ChangeNotifier {
   String? _jwt;
   LibredeskUserJwtProvider? _jwtProvider;
   String? _visitorToken;
+  String? _pushToken;
+  // The session and the push token the server knows together.
+  (String, String)? _pushSaved;
+  // Phones to stop: kept until the server has answered.
+  final _pushStopped = <String>{};
+  Future<void> _pushWork = Future.value();
   Future<String>? _renewing;
   Future<String?>? _providing;
   String? _visible;
@@ -280,14 +286,61 @@ class LibredeskController extends ChangeNotifier {
     _jwt = null;
     _reset();
     await _store.delete();
+    await _quietly(_syncPush);
+  }
+
+  /// Sets the phone's Firebase token, for the pushes Libredesk sends about
+  /// unread replies. Null: none.
+  ///
+  /// Call it at any time, and again when Firebase changes the token. It is
+  /// saved for whoever is signed in, now or later, and removed at sign-out.
+  /// Throws when a customer is signed in and the server refuses it, as it
+  /// does while the inbox has no mobile push.
+  Future<void> setPushToken(String? token) async {
+    final previous = _pushToken;
+    if (previous != null && previous != token) _pushStopped.add(previous);
+    _pushToken = token;
+    await _syncPush();
+  }
+
+  /// Tells the server which phone receives. One call at a time: an answer
+  /// late for the previous customer never undoes the next one's.
+  Future<void> _syncPush() {
+    final work = _pushWork.then((_) => _savePush());
+    _pushWork = work.catchError((Object _) {});
+    return work;
+  }
+
+  Future<void> _savePush() async {
+    // First, so that the previous customer's pushes end even when the next
+    // customer's phone cannot be saved.
+    for (final stopped in _pushStopped.toList()) {
+      await client.unregisterPushDevice(stopped);
+      _pushStopped.remove(stopped);
+      if (_pushSaved?.$2 == stopped) _pushSaved = null;
+    }
+    final device = _pushToken;
+    final session = _session?.token;
+    if (device == null || session == null || _pushSaved == (session, device)) {
+      return;
+    }
+    final epoch = _epoch;
+    await _authorized((token) => client.registerPushDevice(token, device));
+    if (epoch == _epoch) _pushSaved = (_session?.token ?? session, device);
   }
 
   void _reset() {
     _epoch++;
+    final device = _pushToken;
+    if (device != null && _session != null) {
+      _pushStopped.add(device);
+      unawaited(_quietly(_syncPush));
+    }
     _identity = LibredeskIdentity.none;
     _visible = null;
     _session = null;
     _visitorToken = null;
+    _pushSaved = null;
     _renewing = null;
     _providing = null;
     _conversations = const [];
@@ -329,7 +382,10 @@ class LibredeskController extends ChangeNotifier {
       _changed();
     }
     // A visitor has no session, so no conversation, before their first message.
-    if (_session == null && _identity == LibredeskIdentity.visitor) return;
+    if (_session == null && _identity == LibredeskIdentity.visitor) {
+      unawaited(_quietly(_syncPush));
+      return;
+    }
     final fresh = await _authorized(
       (token) => client.conversations(token, visitorToken: _visitorToken),
     );
@@ -337,6 +393,7 @@ class LibredeskController extends ChangeNotifier {
     _visitorToken = null;
     _conversations = fresh;
     _changed();
+    unawaited(_quietly(_syncPush));
   }
 
   /// Reads a conversation's messages.
@@ -416,6 +473,7 @@ class LibredeskController extends ChangeNotifier {
       _session = session;
       await _store.write(session.token);
       _ensure(epoch);
+      unawaited(_quietly(_syncPush));
     }
     final uuid = thread.conversation.uuid;
     if (identical(_pendingCampaign, campaign)) _pendingCampaign = null;

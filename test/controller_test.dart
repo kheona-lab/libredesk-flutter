@@ -29,6 +29,142 @@ void main() {
     await settle();
   }
 
+  group('push token', () {
+    String? receiver([String phone = 'phone-1']) => server.pushDevices[phone];
+
+    test('given before the sign-in, is saved with it', () async {
+      await controller.setPushToken('phone-1');
+      expect(server.pushDevices, isEmpty);
+      await signIn();
+      expect(receiver(), 'session-0');
+    });
+
+    test('given after the sign-in, is saved at once', () async {
+      await signIn();
+      await controller.setPushToken('phone-1');
+      expect(receiver(), 'session-0');
+    });
+
+    test('is saved once a visitor has written', () async {
+      await controller.loginUnidentifiedUser();
+      await controller.setPushToken('phone-1');
+      expect(server.pushDevices, isEmpty);
+      await controller.startConversation('Hello');
+      await settle();
+      expect(receiver(), isNotNull);
+    });
+
+    test('replaces the previous one', () async {
+      await signIn();
+      await controller.setPushToken('phone-1');
+      await controller.setPushToken('phone-2');
+      expect(server.pushDevices.keys, ['phone-2']);
+      await controller.setPushToken(null);
+      expect(server.pushDevices, isEmpty);
+    });
+
+    test('is removed at sign-out, and follows the next customer', () async {
+      await controller.setPushToken('phone-1');
+      await signIn();
+      await controller.logout();
+      expect(server.pushDevices, isEmpty);
+      await signIn('jwt-2');
+      expect(receiver(), 'session-1');
+    });
+
+    test('a sign-out works offline', () async {
+      await controller.setPushToken('phone-1');
+      await signIn();
+      server.offline = true;
+      await controller.logout();
+      expect(controller.identity, LibredeskIdentity.none);
+      expect(receiver(), isNotNull);
+      server.offline = false;
+      await controller.loginUnidentifiedUser();
+      await settle();
+      expect(server.pushDevices, isEmpty);
+    });
+
+    test('is removed at sign-out after the session has expired', () async {
+      await controller.setPushToken('phone-1');
+      await signIn();
+      await settle();
+      server.sessions.clear();
+      await controller.logout();
+      expect(server.pushDevices, isEmpty);
+    });
+
+    test('a save still on its way does not outlive the sign-out', () async {
+      final gate = server.gates['push-devices'] = Completer();
+      await signIn();
+      final saving = controller.setPushToken('phone-1');
+      unawaited(saving.catchError((Object _) {}));
+      await settle();
+      final out = controller.logout();
+      await settle();
+      gate.complete();
+      await out;
+      await settle();
+      expect(server.pushDevices, isEmpty);
+    });
+
+    test('a customer who becomes a visitor stops receiving', () async {
+      await controller.setPushToken('phone-1');
+      await signIn();
+      await settle();
+      await controller.loginUnidentifiedUser();
+      await settle();
+      expect(server.pushDevices, isEmpty);
+    });
+
+    test(
+      'a next customer who cannot be saved still ends the previous one',
+      () async {
+        await controller.setPushToken('phone-1');
+        await signIn();
+        await settle();
+        server.offline = true;
+        await controller.logout();
+        server
+          ..offline = false
+          ..pushRefused = true;
+        await signIn();
+        await settle();
+        expect(server.pushDevices, isEmpty);
+      },
+    );
+
+    test('is saved again after being turned off', () async {
+      await signIn();
+      await controller.setPushToken('phone-1');
+      server.offline = true;
+      await controller.setPushToken(null).catchError((Object _) {});
+      server.offline = false;
+      await controller.setPushToken('phone-1');
+      expect(server.pushDevices.keys, ['phone-1']);
+    });
+
+    test('is tried again at the next refresh after a failure', () async {
+      server.failures['push-devices'] = 500;
+      await controller.setPushToken('phone-1');
+      await signIn();
+      expect(controller.identity, LibredeskIdentity.user);
+      server.failures.clear();
+      await controller.refresh();
+      await settle();
+      expect(receiver(), 'session-0');
+    });
+
+    test('a refusal is said to the app that gives it', () async {
+      server.failures['push-devices'] = 400;
+      await signIn();
+      await expectLater(
+        controller.setPushToken('phone-1'),
+        failsWith(LibredeskErrorKind.invalidRequest),
+      );
+    });
+  });
+
   group('identity', () {
     test('signs in and reads the conversations', () async {
       server.addConversation(unread: 2);

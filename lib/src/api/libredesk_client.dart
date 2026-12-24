@@ -272,6 +272,22 @@ class LibredeskClient {
     'event': event.name,
   });
 
+  /// Sends the customer's pushes to the phone with this Firebase [device]
+  /// token. A phone receives for one customer at a time: the last one saved.
+  Future<void> registerPushDevice(String token, String device) => _postAny(
+    '/chat/push-devices',
+    token,
+    {'platform': 'fcm', 'token': device},
+  );
+
+  /// Stops the pushes to that phone. It needs no session: a customer may sign
+  /// out after theirs has expired.
+  Future<void> unregisterPushDevice(String device) => _send(
+    _request('DELETE', '/chat/push-devices', null)
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'token': device}),
+  );
+
   /// Marks everything in the conversation as seen by the customer.
   Future<void> markSeen(String token, String uuid) => _send(
     _request('POST', '/chat/conversations/$uuid/update-last-seen', token),
