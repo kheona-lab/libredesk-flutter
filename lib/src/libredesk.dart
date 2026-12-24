@@ -325,14 +325,17 @@ class Libredesk {
 
   // ------------------------------------------------------------------- pushes
 
-  /// Gives Libredesk the phone's Firebase token, so it can push the replies
-  /// the customer gets while the app is closed. Null: no more pushes.
+  /// Gives Libredesk the phone's push token, so it can push the replies the
+  /// customer gets while the app is closed. Null: no more pushes.
   ///
-  /// Call it at any time, and again when Firebase changes the token: it goes
-  /// with whoever is signed in, now or later, and leaves at [logout]. Needs a
-  /// Firebase service account key in the inbox's push settings.
-  Future<void> sendTokenToLibredesk(String? token) =>
-      controller.setPushToken(token);
+  /// The token is Firebase's, or Apple's own with
+  /// [LibredeskPushService.apple]; the inbox's push settings need the key of
+  /// that [service]. Call it at any time, and again when the token changes: it
+  /// goes with whoever is signed in, now or later, and leaves at [logout].
+  Future<void> sendTokenToLibredesk(
+    String? token, {
+    LibredeskPushService service = LibredeskPushService.firebase,
+  }) => controller.setPushToken(token, service: service);
 
   /// Whether a push comes from Libredesk, and not from your app's own: it
   /// carries [pushConversationKey].

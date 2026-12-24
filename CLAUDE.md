@@ -50,7 +50,7 @@ Community Flutter SDK for Libredesk live chat. Current state only. Human entry p
 - `default_business_hours_id` is left out of the settings when unset (omitempty): office hours then show only for a
   conversation whose team carries business hours.
 - `LibredeskErrorKind` is not extended (a new value breaks apps' exhaustive switches): 404 and 409 are `invalidRequest`.
-- `push-devices` (POST, DELETE) is newer than 2.10: an inbox without a Firebase key, or an older server, refuses it, and
+- `push-devices` (POST, DELETE) is newer than 2.10: an inbox without the key of that service (`fcm` or `apns`), or an older server, refuses it, and
   the SDK stays quiet except to the app's own `sendTokenToLibredesk` call. A sign-out must call DELETE, since the server
   keeps the session; DELETE needs no session, so it works after expiry and is retried until answered (`_pushStopped`,
   in memory only).

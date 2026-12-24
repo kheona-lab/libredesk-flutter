@@ -49,8 +49,9 @@ class FakeLibredesk {
   final handoffForms = <Map<String, Object?>>[];
 
   /// The session each phone receives pushes for, by the phone's push token.
-  bool pushRefused = false;
   final pushDevices = <String, String>{};
+  final pushPlatforms = <String, String>{};
+  bool pushRefused = false;
 
   /// Every survey answer received, with its survey's id as `uuid`.
   final surveyAnswers = <Map<String, Object?>>[];
@@ -260,7 +261,10 @@ class FakeLibredesk {
     if (!sessions.contains(token)) return _error(401);
     if (path == '/chat/push-devices') {
       final device = '${json['token']}';
-      if (pushRefused || json['platform'] != 'fcm') return _error(400);
+      if (pushRefused || !{'fcm', 'apns'}.contains(json['platform'])) {
+        return _error(400);
+      }
+      pushPlatforms[device] = '${json['platform']}';
       pushDevices[device] = token!; // why: sessions.contains checked it
       return _ok(true);
     }

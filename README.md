@@ -145,7 +145,8 @@ When the inbox asks for one (Libredesk → Inboxes → the inbox → CSAT), a re
 
 ## Push notifications
 
-Libredesk pushes the replies a customer gets while the app is closed, to Android and iOS, through your Firebase project.
+Libredesk pushes the replies a customer gets while the app is closed. It reaches Android and iOS through your Firebase
+project, or iOS directly through Apple, see below.
 It needs a Libredesk that has **Push notifications** in the live chat inbox's settings.
 
 1. In Firebase, *Project settings → Service accounts*, generate a private key. Paste the file in Libredesk: Inboxes → the
@@ -187,7 +188,29 @@ It needs a Libredesk that has **Push notifications** in the live chat inbox's se
    if (first != null) onTap(first);
    ```
 
-To send them with your own push service instead, leave the key empty and use Libredesk's `contact.message_unread` webhook:
+### iOS without Firebase
+
+1. In your Apple developer account, *Keys*, create a key with Apple Push Notifications service. Paste the `.p8` file in the
+   same settings as **Apple push key**, with its key ID, your team ID and the app's bundle ID. The key must work in
+   Apple's *Production* environment, which App Store and TestFlight builds use.
+2. Give the SDK the token iOS gives your app in `didRegisterForRemoteNotificationsWithDeviceToken`, in hexadecimal:
+
+   ```dart
+   await Libredesk.instance.sendTokenToLibredesk(token, service: LibredeskPushService.apple);
+   ```
+
+3. When a push is tapped, pass its `userInfo` to `isLibredeskPush` and `handlePush`.
+
+The SDK has no native code: getting the token and the tap from iOS is up to your app or a plugin. Android can keep using
+Firebase in the same inbox. Builds run from Xcode use Apple's sandbox: Libredesk tries it when production does not know the
+phone, but the key must be valid there too.
+
+When an app that used Firebase on iOS moves to Apple, call `FirebaseMessaging.instance.deleteToken()` once. Otherwise
+its customers get each reply twice.
+
+### Your own push service
+
+To send the pushes yourself instead, leave the keys empty and use Libredesk's `contact.message_unread` webhook:
 copy its `push_data` into the push's data. Do one or the other, or the customer gets each reply twice.
 
 The SDK disconnects while the app is in the background: that is how Libredesk knows to push.
@@ -251,8 +274,8 @@ flutter run --dart-define=LIBREDESK_URL=https://support.example.com \
 ## Test against a real server
 
 `flutter test` needs no server. `live/live_test.dart` checks the SDK against a real Libredesk, with an agent answering
-through its API. It writes conversations: use a test server. Its push test needs a Firebase key in
-the inbox, any well-formed one.
+through its API. It writes conversations: use a test server. Its push test needs a Firebase and an
+Apple key in the inbox, any well-formed ones.
 
 ```bash
 LIBREDESK_URL=http://127.0.0.1:9000 LIBREDESK_INBOX=<uuid> LIBREDESK_SECRET=<inbox secret> \

@@ -7,7 +7,8 @@ export 'src/api/business_hours.dart';
 export 'src/api/campaign_models.dart';
 export 'src/api/form_models.dart';
 export 'src/api/help_models.dart';
-export 'src/api/libredesk_client.dart' show LibredeskClient;
+export 'src/api/libredesk_client.dart'
+    show LibredeskClient, LibredeskPushService;
 export 'src/api/libredesk_exception.dart';
 export 'src/api/libredesk_realtime.dart' show LibredeskConnector;
 export 'src/api/models.dart';

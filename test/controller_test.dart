@@ -134,6 +134,27 @@ void main() {
       },
     );
 
+    test('goes through Firebase, or straight to Apple when asked', () async {
+      await signIn();
+      await controller.setPushToken('phone-1');
+      await controller.setPushToken(
+        'phone-2',
+        service: LibredeskPushService.apple,
+      );
+      expect(server.pushDevices.keys, ['phone-2']);
+      expect(server.pushPlatforms, {'phone-1': 'fcm', 'phone-2': 'apns'});
+    });
+
+    test('is saved again when only the service changes', () async {
+      await signIn();
+      await controller.setPushToken('phone-1');
+      await controller.setPushToken(
+        'phone-1',
+        service: LibredeskPushService.apple,
+      );
+      expect(server.pushPlatforms, {'phone-1': 'apns'});
+    });
+
     test('is saved again after being turned off', () async {
       await signIn();
       await controller.setPushToken('phone-1');

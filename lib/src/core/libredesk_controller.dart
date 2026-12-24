@@ -76,8 +76,9 @@ class LibredeskController extends ChangeNotifier {
   LibredeskUserJwtProvider? _jwtProvider;
   String? _visitorToken;
   String? _pushToken;
+  LibredeskPushService _pushService = LibredeskPushService.firebase;
   // The session and the push token the server knows together.
-  (String, String)? _pushSaved;
+  (String, String, LibredeskPushService)? _pushSaved;
   // Phones to stop: kept until the server has answered.
   final _pushStopped = <String>{};
   Future<void> _pushWork = Future.value();
@@ -289,17 +290,21 @@ class LibredeskController extends ChangeNotifier {
     await _quietly(_syncPush);
   }
 
-  /// Sets the phone's Firebase token, for the pushes Libredesk sends about
-  /// unread replies. Null: none.
+  /// Sets the phone's push token, for the pushes Libredesk sends about unread
+  /// replies through [service]. Null: none.
   ///
-  /// Call it at any time, and again when Firebase changes the token. It is
+  /// Call it at any time, and again when the token changes. It is
   /// saved for whoever is signed in, now or later, and removed at sign-out.
   /// Throws when a customer is signed in and the server refuses it, as it
   /// does while the inbox has no mobile push.
-  Future<void> setPushToken(String? token) async {
+  Future<void> setPushToken(
+    String? token, {
+    LibredeskPushService service = LibredeskPushService.firebase,
+  }) async {
     final previous = _pushToken;
     if (previous != null && previous != token) _pushStopped.add(previous);
     _pushToken = token;
+    _pushService = service;
     await _syncPush();
   }
 
@@ -321,12 +326,19 @@ class LibredeskController extends ChangeNotifier {
     }
     final device = _pushToken;
     final session = _session?.token;
-    if (device == null || session == null || _pushSaved == (session, device)) {
+    final service = _pushService;
+    if (device == null ||
+        session == null ||
+        _pushSaved == (session, device, service)) {
       return;
     }
     final epoch = _epoch;
-    await _authorized((token) => client.registerPushDevice(token, device));
-    if (epoch == _epoch) _pushSaved = (_session?.token ?? session, device);
+    await _authorized(
+      (token) => client.registerPushDevice(token, device, service: service),
+    );
+    if (epoch == _epoch) {
+      _pushSaved = (_session?.token ?? session, device, service);
+    }
   }
 
   void _reset() {
