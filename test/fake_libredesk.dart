@@ -48,6 +48,11 @@ class FakeLibredesk {
   final initBodies = <Map<String, Object?>>[];
   final handoffForms = <Map<String, Object?>>[];
 
+  /// The session each phone receives pushes for, by the phone's push token.
+  final pushDevices = <String, String>{};
+  final pushPlatforms = <String, String>{};
+  bool pushRefused = false;
+
   /// Every survey answer received, with its survey's id as `uuid`.
   final surveyAnswers = <Map<String, Object?>>[];
 
@@ -249,7 +254,20 @@ class FakeLibredesk {
         'user': _user(visitor: true),
       });
     }
+    if (path == '/chat/push-devices' && request.method == 'DELETE') {
+      pushDevices.remove('${json['token']}');
+      return _ok(true);
+    }
     if (!sessions.contains(token)) return _error(401);
+    if (path == '/chat/push-devices') {
+      final device = '${json['token']}';
+      if (pushRefused || !{'fcm', 'apns'}.contains(json['platform'])) {
+        return _error(400);
+      }
+      pushPlatforms[device] = '${json['platform']}';
+      pushDevices[device] = token!; // why: sessions.contains checked it
+      return _ok(true);
+    }
     if (path == '/chat/conversations/init') {
       return _ok(_start('${json['message']}'));
     }

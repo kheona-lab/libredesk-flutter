@@ -165,6 +165,19 @@ void main() {
     expect(other.conversations.single.uuid, uuid);
   });
 
+  // Needs an inbox with a Firebase and an Apple key.
+  test('a phone is saved, then removed after the session is gone', () async {
+    final customer = await signedIn(id);
+    await customer.setPushToken('phone-$id');
+    final apple = id.codeUnits.map((unit) => unit.toRadixString(16)).join();
+    await customer.setPushToken(
+      apple.padRight(64, '0'),
+      service: LibredeskPushService.apple,
+    );
+    await customer.logout();
+    await customer.client.unregisterPushDevice(apple.padRight(64, '0'));
+  });
+
   test('a file goes and can be read back', () async {
     final customer = await signedIn(id);
     final uuid = await customer.startConversation('A file');

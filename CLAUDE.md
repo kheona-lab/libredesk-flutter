@@ -8,8 +8,8 @@ Community Flutter SDK for Libredesk live chat. Current state only. Human entry p
   `support.example.com`.
 - **Never copy from Libredesk's sources** (AGPL-3.0; this repository is MIT). Work from its documented Widget API and from
   what a server answers.
-- **No native code and no plugin that adds a permission.** A file picker, secure storage and push stay the app's, through
-  `LibredeskOptions.pickFile`, `LibredeskSessionStore` and `handlePush`.
+- **No native code and no plugin that adds a permission.** A file picker, secure storage and Firebase stay the app's, through
+  `LibredeskOptions.pickFile`, `LibredeskSessionStore`, `sendTokenToLibredesk` and `handlePush`.
 - **Intercom's Flutter SDK is the model** for names and behaviour of `Libredesk.instance`. Depart from it only where
   Libredesk works differently, and say so in the README's table.
 - Never log a user token or a session token.
@@ -50,6 +50,10 @@ Community Flutter SDK for Libredesk live chat. Current state only. Human entry p
 - `default_business_hours_id` is left out of the settings when unset (omitempty): office hours then show only for a
   conversation whose team carries business hours.
 - `LibredeskErrorKind` is not extended (a new value breaks apps' exhaustive switches): 404 and 409 are `invalidRequest`.
+- `push-devices` (POST, DELETE) is newer than 2.10: an inbox without the key of that service (`fcm` or `apns`), or an older server, refuses it, and
+  the SDK stays quiet except to the app's own `sendTokenToLibredesk` call. A sign-out must call DELETE, since the server
+  keeps the session; DELETE needs no session, so it works after expiry and is retried until answered (`_pushStopped`,
+  in memory only).
 
 ## Releases
 

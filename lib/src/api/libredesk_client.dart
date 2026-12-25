@@ -13,6 +13,20 @@ import 'models.dart';
 /// This SDK's version, sent in the `User-Agent`.
 const libredeskSdkVersion = '0.1.0'; // x-release-please-version
 
+/// Who gave the phone its push token, and so who Libredesk sends through.
+enum LibredeskPushService {
+  /// Firebase, for Android and iOS.
+  firebase('fcm'),
+
+  /// Apple directly, for an iOS app without Firebase.
+  apple('apns');
+
+  const LibredeskPushService(this.platform);
+
+  /// Its name on the server.
+  final String platform;
+}
+
 /// Libredesk's live chat HTTP API ("Widget API"), one method per route.
 ///
 /// It keeps no state: every call takes the session token it needs.
@@ -271,6 +285,26 @@ class LibredeskClient {
     'browser_key': browserKey,
     'event': event.name,
   });
+
+  /// Sends the customer's pushes to the phone with this [device] token, given
+  /// by [service]. A phone receives for one customer at a time: the last one
+  /// saved.
+  Future<void> registerPushDevice(
+    String token,
+    String device, {
+    LibredeskPushService service = LibredeskPushService.firebase,
+  }) => _postAny('/chat/push-devices', token, {
+    'platform': service.platform,
+    'token': device,
+  });
+
+  /// Stops the pushes to that phone. It needs no session: a customer may sign
+  /// out after theirs has expired.
+  Future<void> unregisterPushDevice(String device) => _send(
+    _request('DELETE', '/chat/push-devices', null)
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'token': device}),
+  );
 
   /// Marks everything in the conversation as seen by the customer.
   Future<void> markSeen(String token, String uuid) => _send(

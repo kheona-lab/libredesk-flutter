@@ -325,8 +325,20 @@ class Libredesk {
 
   // ------------------------------------------------------------------- pushes
 
-  /// Whether a push is about a conversation. Your server sends them, from
-  /// Libredesk's `message.created` webhook, with [pushConversationKey].
+  /// Gives Libredesk the phone's push token, so it can push the replies the
+  /// customer gets while the app is closed. Null: no more pushes.
+  ///
+  /// The token is Firebase's, or Apple's own with
+  /// [LibredeskPushService.apple]; the inbox's push settings need the key of
+  /// that [service]. Call it at any time, and again when the token changes: it
+  /// goes with whoever is signed in, now or later, and leaves at [logout].
+  Future<void> sendTokenToLibredesk(
+    String? token, {
+    LibredeskPushService service = LibredeskPushService.firebase,
+  }) => controller.setPushToken(token, service: service);
+
+  /// Whether a push comes from Libredesk, and not from your app's own: it
+  /// carries [pushConversationKey].
   bool isLibredeskPush(Map<String, dynamic> message) {
     final uuid = message[pushConversationKey];
     return uuid is String && uuid.isNotEmpty;
