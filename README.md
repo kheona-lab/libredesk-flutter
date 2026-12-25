@@ -29,7 +29,7 @@ await Libredesk.instance.displayMessenger();
 <!-- x-release-please-start-version -->
 ```yaml
 dependencies:
-  libredesk_flutter: ^0.1.0
+  libredesk_flutter: ^0.2.0
 ```
 <!-- x-release-please-end -->
 

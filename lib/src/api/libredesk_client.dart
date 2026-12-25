@@ -11,7 +11,7 @@ import 'libredesk_exception.dart';
 import 'models.dart';
 
 /// This SDK's version, sent in the `User-Agent`.
-const libredeskSdkVersion = '0.1.0'; // x-release-please-version
+const libredeskSdkVersion = '0.2.0'; // x-release-please-version
 
 /// Who gave the phone its push token, and so who Libredesk sends through.
 enum LibredeskPushService {
