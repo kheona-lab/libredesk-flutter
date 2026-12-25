@@ -311,6 +311,8 @@ class LibredeskController extends ChangeNotifier {
   /// Tells the server which phone receives. One call at a time: an answer
   /// late for the previous customer never undoes the next one's.
   Future<void> _syncPush() {
+    // An app without pushes waits for nothing here, at sign-out above all.
+    if (_pushToken == null && _pushStopped.isEmpty) return Future.value();
     final work = _pushWork.then((_) => _savePush());
     _pushWork = work.catchError((Object _) {});
     return work;
