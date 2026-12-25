@@ -8,7 +8,13 @@
       "package-name": "libredesk_flutter",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        "lib/src/api/libredesk_client.dart"
+        "lib/src/api/libredesk_client.dart",
+        "README.md",
+        {
+          "type": "yaml",
+          "path": "example/pubspec.lock",
+          "jsonpath": "$.packages.libredesk_flutter.version"
+        }
       ],
       "initial-version": "0.1.0",
       "bump-minor-pre-major": true
