@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libredesk_flutter/libredesk_flutter.dart';
@@ -232,6 +234,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My application was refused'), findsOneWidget);
     expect(server.conversations, isEmpty);
+    await finish(tester);
+  });
+
+  // An app's widget tests sign out inside runAsync, after a sign-in outside it:
+  // without a push token, nothing may be left waiting on the sign-in's zone.
+  testWidgets('without a push token, a sign-out waits for no push work', (
+    tester,
+  ) async {
+    await start(tester);
+    var done = false;
+    await tester.runAsync(() async {
+      unawaited(libredesk.logout().whenComplete(() => done = true));
+      await pumpEventQueue();
+    });
+    expect(done, isTrue);
     await finish(tester);
   });
 
