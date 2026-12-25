@@ -3,6 +3,9 @@
   "workflows": {
     "releasePlease": {
       "merge": "person"
+    },
+    "local": {
+      "publish.yml": "publishes the package to pub.dev from its version tag; the shared workflows have no pub.dev step"
     }
   }
 }

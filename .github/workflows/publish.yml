@@ -1,0 +1,19 @@
+# Trigger: a version tag vX.Y.Z, which merging the release PR creates
+# Purpose: publish that version to pub.dev
+# Effect: the version is public on pub.dev and cannot be replaced
+# No stored credential: pub.dev trusts this repository's tags (the package's Admin page, "Automated publishing",
+# tag pattern v{{version}}) and refuses a tag that differs from the version in pubspec.yaml.
+name: Publish to pub.dev
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+      id-token: write # proves to pub.dev which repository and tag is publishing
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
