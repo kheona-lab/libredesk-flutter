@@ -2,7 +2,7 @@ name: libredesk_flutter
 description: >-
   Community Flutter SDK for Libredesk live chat: an in-app messenger with
   conversations, attachments, live updates and unread counts.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/kheona-lab/libredesk-flutter
 topics: [libredesk, chat, support, helpdesk, messenger]
 

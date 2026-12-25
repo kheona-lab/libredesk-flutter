@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/kheona-lab/libredesk-flutter/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* push support replies to the phone ([#17](https://github.com/kheona-lab/libredesk-flutter/issues/17)) ([4d2b2dd](https://github.com/kheona-lab/libredesk-flutter/commit/4d2b2dda5adabf25f175208cbb324cbf6f184c2f))
+
+
+### Bug Fixes
+
+* **ci:** move the example lockfile and README version on release ([#20](https://github.com/kheona-lab/libredesk-flutter/issues/20)) ([0b2d5d4](https://github.com/kheona-lab/libredesk-flutter/commit/0b2d5d49504222ee33e75a939bfe776a2ef1def3))
+* **deps:** Flutter SDK 3.50.1 → 3.50.3 ([#2](https://github.com/kheona-lab/libredesk-flutter/issues/2)) ([5b71f7e](https://github.com/kheona-lab/libredesk-flutter/commit/5b71f7e551c06f92d4f8026cfe7dc3369f57a258))
+
 ## 0.1.0 (2026-12-18)
 
 
