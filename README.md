@@ -26,10 +26,12 @@ await Libredesk.instance.displayMessenger();
 
 ## Install
 
+<!-- x-release-please-start-version -->
 ```yaml
 dependencies:
   libredesk_flutter: ^0.1.0
 ```
+<!-- x-release-please-end -->
 
 Or `flutter pub add libredesk_flutter`.
 
