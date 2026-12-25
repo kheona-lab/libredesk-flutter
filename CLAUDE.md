@@ -57,7 +57,13 @@ Community Flutter SDK for Libredesk live chat. Current state only. Human entry p
 
 ## Releases
 
-release-please: one `vX.Y.Z` tag per release. Not on pub.dev yet.
+release-please: one `vX.Y.Z` tag per release. It also moves the version in `example/pubspec.lock` (CI enforces it) and
+the README's install line.
+
+On [pub.dev](https://pub.dev/packages/libredesk_flutter), published by hand: after the release is merged, run
+`flutter pub publish` from an up-to-date `main`. No workflow does it, so pub.dev can be behind the latest tag. A
+published version cannot be replaced.
+
 `libredeskSdkVersion` (`lib/src/api/libredesk_client.dart`) is moved by release-please.
 
 ## Open items
