@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/kheona-lab/libredesk-flutter/compare/v0.2.0...v0.2.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* sign-out waits for no push work when the app has no push token ([#23](https://github.com/kheona-lab/libredesk-flutter/issues/23)) ([c5c1e39](https://github.com/kheona-lab/libredesk-flutter/commit/c5c1e390e348d0364e0417b858ebd79f5b6ca167))
+
 ## [0.2.0](https://github.com/kheona-lab/libredesk-flutter/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
