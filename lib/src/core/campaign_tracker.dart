@@ -206,7 +206,11 @@ class LibredeskCampaignTracker {
         unawaited(
           controller
               .loadSettings()
-              .then((_) => _gap = _firstGap, onError: (Object _) {})
+              .then<void>(
+                (_) => _gap = _firstGap,
+                // Asked again at the next tick.
+                onError: (Object _) {},
+              )
               .whenComplete(() => _loadingSettings = false),
         );
       }
