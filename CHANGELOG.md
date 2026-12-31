@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/kheona-lab/libredesk-flutter/compare/v0.2.1...v0.2.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* a failed settings call no longer throws an uncaught error ([#26](https://github.com/kheona-lab/libredesk-flutter/issues/26)) ([8196b93](https://github.com/kheona-lab/libredesk-flutter/commit/8196b93307a20d8dd315912998a5ee95bece7d68))
+* **deps:** lock file maintenance ([#29](https://github.com/kheona-lab/libredesk-flutter/issues/29)) ([6dd07d3](https://github.com/kheona-lab/libredesk-flutter/commit/6dd07d36c6ddee87cd4091cd59185bda821e3b9f))
+
 ## [0.2.1](https://github.com/kheona-lab/libredesk-flutter/compare/v0.2.0...v0.2.1) (2026-12-25)
 
 
